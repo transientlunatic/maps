@@ -326,6 +326,21 @@ Mapped buildings are reduced to a point inside them. The extraction uses
 `scripts/osmconf.ini`, GDAL's default OSM configuration with the bothy and shelter tags
 added as columns.
 
+## The Furths
+
+The Furths are the 3,000 ft summits of England, Wales and Ireland (34 of them). `make furths` draws them on one sheet:
+an overview of the islands, with an inset for each cluster, in the topology's hypsometric tints and the Imhof-style
+shading. It writes `data/furths/furths.html`, one self-contained D3 page where hovering a summit (or its line in the
+list) picks it out in the overview, its inset and the list. To save it as a picture, with Playwright installed, run
+`node scripts/furths_png.js`.
+
+<img src="docs/samples/furths.jpg" width="800" alt="Map of the Furths with insets">
+
+It needs only numpy, Pillow and GDAL, not QGIS. The other layers' data stop at Scotland, so it downloads the
+[Copernicus GLO-30](https://registry.opendata.aws/copernicus-dem/) elevation and
+[ESA WorldCover](https://esa-worldcover.org) water and woodland for what it draws. Frames and cluster names are
+set in `INSETS` in `scripts/make_furths.py`; the drawing is in `furths/template.html`.
+
 ## Editing the styling
 
 Layer styles are stored as `.qml` files in `styling/` so they can be diffed.

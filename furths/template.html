@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Furths</title>
+<style>
+/*FONTS*/
+html { background: #f7f4ee; }
+body { margin: 0; font-family: Lato, sans-serif; color: #232323; }
+svg { display: block; width: 100%; height: auto; max-width: 2000px; margin: 0 auto; }
+.frame { fill: none; stroke: #232323; stroke-width: 1.2; }
+.halo { paint-order: stroke; stroke: rgba(255,255,255,0.88); stroke-width: 3.5px; stroke-linejoin: round; }
+.panel-title { font-size: 19px; font-weight: 900; }
+.name { font-size: 14px; font-weight: 700; }
+.height { font-size: 12px; font-weight: 400; }
+.leader { stroke: #232323; stroke-width: 0.8; fill: none; }
+.link { stroke: #232323; stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.55; fill: none; }
+.hill { cursor: pointer; }
+.dim .hill:not(.on) { opacity: 0.28; }
+.hill.on .name { fill: #9b1c1c; }
+.hill.on path.marker { fill: #c22; }
+.row { font-size: 13px; cursor: pointer; pointer-events: bounding-box; }
+.row.on { fill: #9b1c1c; font-weight: 700; }
+#tip { position: fixed; pointer-events: none; background: #fffdf8; border: 1px solid #232323;
+       padding: 6px 10px; font-size: 13px; line-height: 1.45; display: none; }
+</style>
+</head>
+<body>
+<div id="tip"></div>
+<script>/*D3*/</script>
+<script>
+const data = /*DATA*/null;
+const [W, H] = data.size;
+const svg = d3.select('body').append('svg').attr('viewBox', `0 0 ${W} ${H}`);
+svg.append('rect').attr('width', W).attr('height', H).attr('fill', '#f7f4ee');
+svg.append('text').attr('x', 24).attr('y', 66).style('font-size', '52px').style('font-weight', 900).text('The Furths');
+svg.append('text').attr('x', 26).attr('y', 100).style('font-size', '19px')
+  .text(`The ${data.hills.length} summits of 3,000 ft and over in England, Wales and Ireland (the “Furth of Scotland” Munros)`);
+svg.append('text').attr('x', W - 24).attr('y', 100).attr('text-anchor', 'end').style('font-size', '12px').style('fill', '#666')
+  .text('Hills: Database of British and Irish Hills (CC BY 4.0). Elevation: Copernicus GLO-30 (© DLR, Airbus; provided under COPERNICUS by the EU and ESA). Water and woodland: © ESA WorldCover 2021.');
+
+const R = 6378137;
+const merc = (lon, lat) => [R * lon * Math.PI / 180, R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
+function projector(fr) {
+  const [x, y, w, h] = fr.rect, [x0, y0, x1, y1] = fr.extent;
+  return (lon, lat) => { const [mx, my] = merc(lon, lat); return [x + (mx - x0) / (x1 - x0) * w, y + (y1 - my) / (y1 - y0) * h]; };
+}
+function panel(fr) {
+  const [x, y, w, h] = fr.rect;
+  const g = svg.append('g');
+  g.append('image').attr('href', fr.image).attr('x', x).attr('y', y).attr('width', w).attr('height', h).attr('preserveAspectRatio', 'none');
+  return g;
+}
+const frameRect = (g, [x, y, w, h]) => g.append('rect').attr('class', 'frame').attr('x', x).attr('y', y).attr('width', w).attr('height', h);
+const triangle = (s) => `M0,${-s * 0.577}L${s / 2},${s * 0.289}L${-s / 2},${s * 0.289}Z`;
+function marker(sel, size) {
+  return sel.append('path').attr('class', 'marker').attr('d', triangle(size))
+    .attr('fill', '#232323').attr('stroke', '#fff').attr('stroke-width', 1.2).attr('stroke-linejoin', 'round');
+}
+
+// ---- overview ----
+const over = panel(data.overview);
+const P = projector(data.overview);
+for (const [name, lon, lat, size] of [['IRELAND', -8.0, 53.35, 26], ['WALES', -3.75, 52.25, 20], ['ENGLAND', -2.75, 52.75, 20], ['SCOTLAND', -3.85, 55.22, 18],
+                                      ['Irish Sea', -5.0, 53.75, 17], ['Atlantic Ocean', -10.0, 54.75, 17]]) {
+  const [x, y] = P(lon, lat);
+  const sea = name !== name.toUpperCase();
+  over.append('text').attr('x', x).attr('y', y).attr('text-anchor', 'middle').style('font-size', `${size}px`)
+    .style('letter-spacing', sea ? '1px' : '5px').style('fill', sea ? '#4a7d90' : '#4d4a44').style('font-weight', sea ? 400 : 700).text(name);
+}
+for (const [name, lon, lat] of [['Dublin', -6.26, 53.35], ['Belfast', -5.93, 54.60], ['Cork', -8.47, 51.90], ['Cardiff', -3.18, 51.48], ['Liverpool', -2.98, 53.41]]) {
+  const [x, y] = P(lon, lat);
+  over.append('circle').attr('cx', x).attr('cy', y).attr('r', 3).attr('fill', '#fff').attr('stroke', '#444');
+  over.append('text').attr('class', 'halo').attr('x', x + 6).attr('y', y + 4).style('font-size', '12px').text(name);
+}
+
+// Locator boxes on the overview, joined to their insets
+const links = svg.append('g');
+const boxes = svg.append('g');
+for (const fr of data.insets) {
+  const members = data.hills.filter((h) => h.inset === fr.id);
+  const pts = members.map((h) => P(h.lon, h.lat));
+  const cx = d3.mean(d3.extent(pts, (p) => p[0])), cy = d3.mean(d3.extent(pts, (p) => p[1]));
+  const half = 13;
+  const [x, y, w, h] = fr.rect;
+  const tx = Math.max(x, Math.min(cx, x + w)), ty = Math.max(y, Math.min(cy, y + h));  // nearest point of the inset
+  const len = Math.hypot(tx - cx, ty - cy);
+  links.append('path').attr('class', 'link').attr('d', `M${cx + (tx - cx) * half / len},${cy + (ty - cy) * half / len}L${tx},${ty}`);
+  boxes.append('rect').attr('class', 'frame').attr('x', cx - half).attr('y', cy - half).attr('width', 2 * half).attr('height', 2 * half);
+}
+const overHills = svg.append('g').selectAll('g').data(data.hills).join('g').attr('class', 'hill')
+  .attr('transform', (d) => `translate(${P(d.lon, d.lat)})`);
+marker(overHills, 8);
+frameRect(svg, data.overview.rect);
+
+// ---- insets ----
+const overlap = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+for (const fr of data.insets) {
+  const g = panel(fr);
+  const Q = projector(fr);
+  const [x, y, w, h] = fr.rect;
+  const members = data.hills.filter((d) => d.inset === fr.id);
+  const pts = members.map((d) => Q(d.lon, d.lat));
+  const title = g.append('text').attr('class', 'panel-title halo').attr('x', x + 12).attr('y', y + 27).text(fr.title);
+  title.append('tspan').attr('dx', 10).style('font-size', '14px').style('font-weight', 400).text(`${members.length} summit${members.length > 1 ? 's' : ''}`);
+
+  // Scale bar
+  const km = fr.metres_per_px * w > 14000 ? 3 : 2;
+  const bar = km * 1000 / fr.metres_per_px;
+  g.append('path').attr('d', `M${x + 14},${y + h - 20}v6h${bar}v-6`).attr('fill', 'none').attr('stroke', '#232323').attr('stroke-width', 1.5);
+  g.append('text').attr('class', 'halo').attr('x', x + 14 + bar / 2).attr('y', y + h - 20).attr('text-anchor', 'middle').style('font-size', '12px').text(`${km} km`);
+
+  // Names: each takes the nearest free spot around its summit, highest summits first
+  const taken = pts.map(([px, py]) => [px - 7, py - 7, px + 7, py + 7]);
+  taken.push([x, y, x + 290, y + 36], [x, y + h - 42, x + bar + 28, y + h]);
+  const leaders = [];
+  const nodes = g.selectAll('g.hill').data(members).join('g').attr('class', 'hill');
+  nodes.each(function (d, i) {
+    const node = d3.select(this);
+    const [px, py] = pts[i];
+    const t = node.append('text').attr('class', 'halo');
+    t.append('tspan').attr('class', 'name').text(d.name);
+    const second = t.append('tspan').attr('class', 'height').attr('dy', 14).text(`${Math.round(d.m)} m`);
+    const tw = Math.max(t.node().firstChild.getComputedTextLength(), second.node().getComputedTextLength());
+    const th = 30;
+    let best = null;
+    for (const r of [9, 16, 28, 44, 64, 90]) {
+      for (const deg of [0, 180, -35, 35, -145, 145, -90, 90, -60, 60, -120, 120]) {
+        const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+        const ax = px + r * c, ay = py + r * s;
+        const bx = c > 0.3 ? ax : c < -0.3 ? ax - tw : ax - tw / 2;
+        const by = s > 0.9 ? ay : s < -0.9 ? ay - th : ay - th / 2;
+        const box = [bx, by, bx + tw, by + th];
+        const out = tw * th - overlap(box, [x + 6, y + 6, x + w - 6, y + h - 6]);
+        // A name nearer to another summit than to its own reads as that summit's
+        const gap = ([qx, qy]) => Math.hypot(Math.max(box[0] - qx, 0, qx - box[2]), Math.max(box[1] - qy, 0, qy - box[3]));
+        const confused = pts.filter((q, j) => j !== i && gap(q) < gap(pts[i]) + 7).length;
+        const cost = d3.sum(taken, (o) => overlap(box, o)) + 500 * confused + 4 * out + r * 1.5 + Math.abs(deg) * 0.02;
+        if (!best || cost < best.cost) best = { cost, box, r, bx, by, anchor: [ax, ay] };
+      }
+    }
+    taken.push(best.box);
+    t.attr('transform', `translate(${best.bx},${best.by + 13})`);
+    second.attr('x', 0);
+    if (best.r > 12) node.append('path').attr('class', 'leader').attr('d', `M${px},${py}L${best.anchor}`);
+    marker(node.append('g').attr('transform', `translate(${px},${py})`), 14);
+  });
+  frameRect(g, fr.rect);
+}
+
+// ---- key: all the summits, by height ----
+const key = svg.append('g').attr('transform', 'translate(24,992)');
+key.append('text').attr('class', 'panel-title').text('By height');
+const rows = key.selectAll('text.row').data(data.hills).join('text').attr('class', 'row')
+  .attr('x', (d, i) => (i < 17 ? 0 : 256)).attr('y', (d, i) => 24 + (i % 17) * 17.4);
+rows.append('tspan').text((d) => `${d.rank}. ${d.name}`);
+rows.append('tspan').attr('x', (d, i) => (i < 17 ? 238 : 500)).attr('text-anchor', 'end').text((d) => Math.round(d.m));
+
+// ---- hover: the same summit lights up in the overview, its inset and the key ----
+const tip = d3.select('#tip');
+d3.selectAll('.hill, .row')
+  .on('pointermove', (e, d) => {
+    svg.classed('dim', true);
+    d3.selectAll('.hill, .row').classed('on', (o) => o === d);
+    tip.style('display', 'block')
+      .html(`<b>${d.name}</b>${d.alt ? ` <i>${d.alt}</i>` : ''}<br>${d.m.toFixed(0)} m (${Math.round(d.m * 3.28084).toLocaleString('en-GB')} ft), drop ${Math.round(d.drop)} m<br>${d.country}, ${d.rank} of ${data.hills.length} by height`)
+      .style('left', `${Math.min(e.clientX + 14, innerWidth - 260)}px`).style('top', `${e.clientY + 14}px`);
+  })
+  .on('pointerleave', () => { svg.classed('dim', false); d3.selectAll('.hill, .row').classed('on', false); tip.style('display', 'none'); });
+</script>
+</body>
+</html>

@@ -409,3 +409,11 @@ export-styles:
 
 export-styles-force:
 	python3 scripts/export_styles.py --force $(PROJECT) styling
+
+# ---------------------------------------------------------------------------
+# The Furths: an overview of England, Wales and Ireland with an inset for each
+# cluster of 3,000 ft summits. Separate from the tiles; downloads its own data.
+# ---------------------------------------------------------------------------
+.PHONY: furths
+furths:
+	$(QGIS_PYTHON) scripts/make_furths.py
