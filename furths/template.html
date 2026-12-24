@@ -20,7 +20,7 @@ svg { display: block; width: 100%; height: auto; max-width: 2000px; margin: 0 au
 .dim .hill:not(.on) { opacity: 0.28; }
 .hill.on .name { fill: #9b1c1c; }
 .hill.on path.marker { fill: #c22; }
-.row { font-size: 13px; cursor: pointer; pointer-events: bounding-box; }
+.row { font-size: 13px; cursor: pointer; }
 .row.on { fill: #9b1c1c; font-weight: 700; }
 #tip { position: fixed; pointer-events: none; background: #fffdf8; border: 1px solid #232323;
        padding: 6px 10px; font-size: 13px; line-height: 1.45; display: none; }
@@ -152,10 +152,11 @@ for (const fr of data.insets) {
 // ---- key: all the summits, by height ----
 const key = svg.append('g').attr('transform', 'translate(24,992)');
 key.append('text').attr('class', 'panel-title').text('By height');
-const rows = key.selectAll('text.row').data(data.hills).join('text').attr('class', 'row')
-  .attr('x', (d, i) => (i < 17 ? 0 : 256)).attr('y', (d, i) => 24 + (i % 17) * 17.4);
-rows.append('tspan').text((d) => `${d.rank}. ${d.name}`);
-rows.append('tspan').attr('x', (d, i) => (i < 17 ? 238 : 500)).attr('text-anchor', 'end').text((d) => Math.round(d.m));
+const rows = key.selectAll('g.row').data(data.hills).join('g').attr('class', 'row')
+  .attr('transform', (d, i) => `translate(${i < 17 ? 0 : 256},${24 + (i % 17) * 17.4})`);
+rows.append('rect').attr('y', -13).attr('width', 244).attr('height', 17.4).attr('fill', 'transparent');  // hover anywhere on the line
+rows.append('text').text((d) => `${d.rank}. ${d.name}`);
+rows.append('text').attr('x', 238).attr('text-anchor', 'end').text((d) => Math.round(d.m));
 
 // ---- hover: the same summit lights up in the overview, its inset and the key ----
 const tip = d3.select('#tip');
