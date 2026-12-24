@@ -17,6 +17,9 @@ into data/furths/cache:
   * elevation: the Copernicus GLO-30 DEM (30 m),
   * water and woodland: ESA WorldCover 2021 (classes 80 and 10).
 
+The names of lakes, valleys and so on are in furths/names.json (see scripts/furths_names.py),
+and the page takes its colours and type from the Kentigern design system.
+
 Needs numpy, Pillow and the GDAL Python bindings.
 """
 import argparse
@@ -47,11 +50,15 @@ COPERNICUS = ("https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10
 WORLDCOVER = ("https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/"
               "ESA_WorldCover_10m_2021_v200_{ns}{ew}_Map.tif")
 D3 = "https://registry.npmjs.org/d3/-/d3-7.9.0.tgz"
-FONTS = {
-    weight: f"https://raw.githubusercontent.com/google/fonts/main/ofl/lato/Lato-{name}.ttf"
-    for weight, name in (("400", "Regular"), ("700", "Bold"), ("900", "Black"))
-}
-
+# The Kentigern type families: (family, weight, style, file in github.com/google/fonts/ofl)
+FONTS = [
+    ("Lato", "300", "normal", "lato/Lato-Light.ttf"),
+    ("Lato", "400", "normal", "lato/Lato-Regular.ttf"),
+    ("Lato", "700", "normal", "lato/Lato-Bold.ttf"),
+    ("EB Garamond", "400 800", "normal", "ebgaramond/EBGaramond%5Bwght%5D.ttf"),
+    ("EB Garamond", "400 800", "italic", "ebgaramond/EBGaramond-Italic%5Bwght%5D.ttf"),
+    ("Source Code Pro", "200 900", "normal", "sourcecodepro/SourceCodePro%5Bwght%5D.ttf"),
+]
 R = 6378137.0  # Web Mercator radius, m
 SIZE = (2000, 1320)  # the sheet, CSS pixels; rasters are drawn at twice this
 WATER = (170, 211, 223)  # #aad3df, the base map's water
@@ -238,15 +245,17 @@ def data_url(img):
 
 
 def assets():
-    """D3 and Lato, to put inside the page."""
+    """D3 and the fonts, to put inside the page."""
     tgz = fetch(D3, os.path.join(CACHE, "d3.tgz"))
     with tarfile.open(tgz) as t:
         d3 = t.extractfile("package/dist/d3.min.js").read().decode()
     css = ""
-    for weight, url in FONTS.items():
-        with open(fetch(url, os.path.join(CACHE, f"lato-{weight}.ttf")), "rb") as f:
+    for family, weight, style, file in FONTS:
+        path = fetch("https://raw.githubusercontent.com/google/fonts/main/ofl/" + file,
+                     os.path.join(CACHE, "fonts", file.split("/")[1]))
+        with open(path, "rb") as f:
             font = base64.b64encode(f.read()).decode()
-        css += (f"@font-face{{font-family:'Lato';font-weight:{weight};"
+        css += (f"@font-face{{font-family:'{family}';font-weight:{weight};font-style:{style};"
                 f"src:url(data:font/ttf;base64,{font}) format('truetype')}}\n")
     return d3, css
 
@@ -280,7 +289,12 @@ def main():
         insets.append(fr)
 
     d3, css = assets()
-    data = {"size": SIZE, "overview": over, "insets": insets, "hills": hills}
+    # For scripts/furths_names.py, which needs to know what each frame shows
+    with open(os.path.join(ROOT, "data", "furths", "frames.json"), "w", encoding="utf-8") as f:
+        json.dump({fr["id"]: degree_bounds(fr["extent"]) for fr in insets}, f)
+    with open(os.path.join(ROOT, "furths", "names.json"), encoding="utf-8") as f:
+        names = json.load(f)
+    data = {"size": SIZE, "overview": over, "insets": insets, "hills": hills, "names": names}
     with open(os.path.join(ROOT, "furths", "template.html"), encoding="utf-8") as f:
         page = f.read()
     page = (page.replace("/*FONTS*/", css).replace("/*D3*/", d3.replace("</script", "<\\/script"))
