@@ -339,7 +339,7 @@ list) picks it out in the overview, its inset and the list. To save it as a pict
 Colours and type follow the [Kentigern](https://github.com/transientlunatic/kentigern) design system
 (the terrain keeps the map's own colours). The names of lakes, rivers, valleys and ridges are in
 `furths/names.json`; choose them in `scripts/furths_names.py`, which places them from Overture Maps
-(OpenStreetMap) data, and then run `make furths` again.
+(OpenStreetMap) and Natural Earth data, never by hand, and then run `make furths` again.
 
 It needs only numpy, Pillow and GDAL, not QGIS. The other layers' data stop at Scotland, so it downloads the
 [Copernicus GLO-30](https://registry.opendata.aws/copernicus-dem/) elevation and

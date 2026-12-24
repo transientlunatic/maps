@@ -291,7 +291,7 @@ def main():
     d3, css = assets()
     # For scripts/furths_names.py, which needs to know what each frame shows
     with open(os.path.join(ROOT, "data", "furths", "frames.json"), "w", encoding="utf-8") as f:
-        json.dump({fr["id"]: degree_bounds(fr["extent"]) for fr in insets}, f)
+        json.dump({"overview": degree_bounds(over["extent"]), **{fr["id"]: degree_bounds(fr["extent"]) for fr in insets}}, f)
     with open(os.path.join(ROOT, "furths", "names.json"), encoding="utf-8") as f:
         names = json.load(f)
     data = {"size": SIZE, "overview": over, "insets": insets, "hills": hills, "names": names}
