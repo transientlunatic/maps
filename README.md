@@ -346,6 +346,20 @@ It needs only numpy, Pillow and GDAL, not QGIS. The other layers' data stop at S
 [ESA WorldCover](https://esa-worldcover.org) water and woodland for what it draws. Frames and cluster names are
 set in `INSETS` in `scripts/make_furths.py`; the drawing is in `furths/template.html`.
 
+## The Mournes
+
+`make mournes` draws the Mourne Mountains on one sheet, in the same way as the map of the Furths, with the 35 Arderins
+and Carns: natural features, the Mourne Wall, the towns and a locator, and no roads. It writes
+`data/mournes/mournes.html`; save it as a picture with
+`node scripts/furths_png.js data/mournes/mournes.html data/mournes/mournes.png`. For another list, use
+`make mournes LIST=vandeleur-lynams` (or `arderins`, `hewitts`). The hills around Slieve Croob, which the
+Database of British and Irish Hills also files under the Mournes, are left out.
+
+<img src="docs/samples/mournes.jpg" width="800" alt="Map of the Mourne Mountains">
+
+No name is chosen by hand: `scripts/mournes_names.py` takes every named feature of each kind from Overture Maps
+(OpenStreetMap) into `mournes/names.json`, and the page writes as many as fit.
+
 ## Editing the styling
 
 Layer styles are stored as `.qml` files in `styling/` so they can be diffed.
