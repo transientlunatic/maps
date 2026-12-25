@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Mournes</title>
+<meta name="claude:search" content="A hill map of the Mourne Mountains: terrain, natural features, the Mourne Wall and the summits of an Irish hill list. Hover a summit or its name in the list to pick it out.">
+<style>
+/*FONTS*/
+/* Colours and type from the Kentigern design system (github.com/transientlunatic/kentigern),
+   light theme. The terrain keeps the map's own colours. */
+:root {
+  --surface: #f4f2f0; --surface-raised: #ffffff; --ink: #2c1e10; --ink-muted: #6b665f;
+  --border-strong: #8a857e; --primary: #2d6a7f; --secondary: #962c26; --focus: #2d6a7f; --ocean: #145b70;
+  --sans: 'Lato', system-ui, sans-serif; --serif: 'EB Garamond', Georgia, serif; --mono: 'Source Code Pro', monospace;
+}
+html { background: var(--surface); }
+body { margin: 0; font-family: var(--sans); color: var(--ink); }
+svg { display: block; width: 100%; height: auto; max-width: 2000px; margin: 0 auto; fill: var(--ink); }
+.frame { fill: none; stroke: var(--border-strong); stroke-width: 1; }
+.locator { fill: none; stroke: var(--ink); stroke-width: 1.2; }
+.halo { paint-order: stroke; stroke: rgba(255,255,255,0.85); stroke-width: 3.5px; stroke-linejoin: round; }
+.title { font: italic 400 58px var(--serif); }
+.subtitle { font: 300 19px var(--sans); }
+.credit { font: 300 12px var(--sans); fill: var(--ink-muted); }
+.panel-title { font: italic 400 25px var(--serif); }
+.panel-count { font: 300 13px var(--sans); font-style: normal; }
+.name { font: 700 14px var(--sans); }
+.height, .scale { font: 400 11px var(--mono); }
+.leader { stroke: var(--ink); stroke-width: 0.8; fill: none; }
+.wall { stroke: #3d342b; stroke-width: 1.6; fill: none; stroke-dasharray: 5 2; }
+.wall-name { font: italic 400 14px var(--serif); fill: #3d342b; letter-spacing: 1px; }
+/* Natural features: serif italic, water in ocean teal, ranges in spaced capitals */
+.feature { font: italic 400 15px var(--serif); pointer-events: none; }
+.feature.water, .feature.river, .feature.sea { fill: var(--ocean); }
+.feature.land { fill: #4a3a2a; }
+.feature.forest { fill: #2f5233; }
+.feature.range { font: 500 13px var(--serif); letter-spacing: 3px; text-transform: uppercase; fill: #4a3a2a; }
+.feature.sea { font-size: 19px; letter-spacing: 1px; }
+.city { font: 400 12px var(--sans); pointer-events: none; }
+.hill { cursor: pointer; outline: none; }
+.dim .hill:not(.on) { opacity: 0.28; }
+.hill.on .name { fill: var(--secondary); }
+.hill.on path.marker { fill: var(--secondary); }
+.row { font: 300 13px var(--sans); cursor: pointer; outline: none; }
+.row .num { font: 400 12px var(--mono); fill: var(--ink-muted); }
+.row.on { fill: var(--secondary); font-weight: 700; }
+.row:focus-visible rect { stroke: var(--focus); stroke-width: 2; }
+#tip { position: fixed; pointer-events: none; background: var(--surface-raised); border: 1px solid var(--border-strong);
+       border-radius: 4px; box-shadow: 0 4px 14px #00000033; padding: 7px 10px; font-size: 13px; line-height: 1.45; display: none; }
+#tip .m { font-family: var(--mono); font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="tip"></div>
+<script>/*D3*/</script>
+<script>
+Promise.all([...document.fonts].map((f) => f.load())).then(function draw() {
+const data = /*DATA*/null;
+const [W, H] = data.size;
+const svg = d3.select('body').append('svg').attr('viewBox', `0 0 ${W} ${H}`);
+svg.append('rect').attr('width', W).attr('height', H).attr('fill', 'var(--surface)');
+svg.append('text').attr('class', 'title').attr('x', 24).attr('y', 66).text('The Mournes');
+svg.append('text').attr('class', 'subtitle').attr('x', 26).attr('y', 102)
+  .text(`${data.hills.length} summits of the Mourne Mountains: ${data.description}`);
+['Hills: Database of British and Irish Hills (CC BY 4.0). Elevation: Copernicus GLO-30 (© DLR, Airbus; EU and ESA).',
+ 'Water and woodland: © ESA WorldCover 2021. Names and the Mourne Wall: © OpenStreetMap contributors via Overture Maps.']
+  .forEach((line, i) => svg.append('text').attr('class', 'credit').attr('x', W - 24).attr('y', 86 + 17 * i).attr('text-anchor', 'end').text(line));
+
+const R = 6378137;
+const merc = (lon, lat) => [R * lon * Math.PI / 180, R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
+function projector(fr) {
+  const [x, y, w, h] = fr.rect, [x0, y0, x1, y1] = fr.extent;
+  return (lon, lat) => { const [mx, my] = merc(lon, lat); return [x + (mx - x0) / (x1 - x0) * w, y + (y1 - my) / (y1 - y0) * h]; };
+}
+function panel(fr) {
+  const [x, y, w, h] = fr.rect;
+  const g = svg.append('g');
+  g.append('image').attr('href', fr.image).attr('x', x).attr('y', y).attr('width', w).attr('height', h).attr('preserveAspectRatio', 'none');
+  return g;
+}
+const frameRect = (g, [x, y, w, h]) => g.append('rect').attr('class', 'frame').attr('x', x).attr('y', y).attr('width', w).attr('height', h);
+const triangle = (s) => `M0,${-s * 0.577}L${s / 2},${s * 0.289}L${-s / 2},${s * 0.289}Z`;
+function marker(sel, size) {
+  return sel.append('path').attr('class', 'marker').attr('d', triangle(size))
+    .attr('fill', 'var(--ink)').attr('stroke', '#fff').attr('stroke-width', 1.2).attr('stroke-linejoin', 'round');
+}
+
+const overlap = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+
+// Write each name at its source's position, shifted no further than it takes to clear what is there
+function placeNames(g, names, Q, [x, y, w, h], taken, extra) {
+  for (const n of names) {
+    const [px, py] = Q(n.lon, n.lat);
+    const t = g.insert('text', 'g.hill').attr('class', `feature halo ${extra} ${n.kind}`).attr('text-anchor', 'middle').attr('dy', '0.35em').text(n.name);
+    const tw = t.node().getComputedTextLength(), th = 15;
+    const a = n.angle * Math.PI / 180;
+    const bw = Math.abs(tw * Math.cos(a)) + Math.abs(th * Math.sin(a)), bh = Math.abs(tw * Math.sin(a)) + Math.abs(th * Math.cos(a));
+    // A tilted name is covered by a chain of small boxes rather than one big one around it
+    const pieces = Math.max(1, Math.round(tw / 22));
+    const boxesAt = (cx, cy) => d3.range(pieces).map((k) => {
+      const u = ((k + 0.5) / pieces - 0.5) * tw;
+      const qx = cx + u * Math.cos(a), qy = cy + u * Math.sin(a);
+      const hw = (Math.abs(tw / pieces * Math.cos(a)) + Math.abs(th * Math.sin(a))) / 2;
+      const hh = (Math.abs(tw / pieces * Math.sin(a)) + Math.abs(th * Math.cos(a))) / 2;
+      return [qx - hw, qy - hh, qx + hw, qy + hh];
+    });
+    let best = null;
+    // Stay close: a name far from its feature points at something else
+    for (const r of [0, 10, 16, 22, 30, 38, 48, ...(n.kind === 'water' ? [58, 68] : [])]) {
+      for (const deg of r ? [90, -90, 0, 180, 45, 135, -45, -135, 20, 160, -20, -160] : [0]) {
+        const cx = px + r * Math.cos(deg * Math.PI / 180), cy = py + r * Math.sin(deg * Math.PI / 180);
+        if (cx - bw / 2 < x + 4 || cx + bw / 2 > x + w - 4 || cy - bh / 2 < y + 4 || cy + bh / 2 > y + h - 4) continue;
+        const parts = boxesAt(cx, cy);
+        const cost = d3.sum(parts, (p) => d3.sum(taken, (o) => overlap(p, o)));
+        if (!best || cost < best.cost - 1) best = { cost, cx, cy, parts };
+      }
+    }
+    if (!best || best.cost > 40) { t.remove(); console.warn(`no room for ${n.name}`); continue; }
+    taken.push(...best.parts);
+    t.attr('transform', `translate(${best.cx},${best.cy}) rotate(${n.angle})`);
+  }
+}
+
+// A name written along the top of placeNames' boxes: the features of one panel, and the towns with their dots
+function placeAll(g, names, Q, rect, taken) {
+  for (const n of names) {
+    if (n.kind !== 'city') { placeNames(g, [n], Q, rect, taken, ''); continue; }
+    const [px, py] = Q(n.lon, n.lat);
+    const [x, y, w, h] = rect;
+    if (px < x + 6 || px > x + w - 6 || py < y + 8 || py > y + h - 8) continue;
+    const t = g.insert('text', 'g.hill').attr('class', 'city halo').attr('y', py + 4).text(n.name);
+    const tw = t.node().getComputedTextLength();
+    const left = px + 8 + tw > x + w - 4;
+    const box = left ? [px - 8 - tw, py - 8, px + 4, py + 8] : [px - 4, py - 8, px + 8 + tw, py + 8];
+    if (d3.sum(taken, (o) => overlap(box, o)) > 40) { t.remove(); continue; }
+    t.attr('x', left ? px - 6 - tw : px + 6);
+    g.insert('circle', 'g.hill').attr('cx', px).attr('cy', py).attr('r', 3).attr('fill', '#fff').attr('stroke', '#444');
+    taken.push(box);
+  }
+}
+// Solid triangles for the list's first class of hill, open ones for the second
+const hillMarker = (sel, size) => marker(sel, size)
+  .style('fill', (d) => (d.solid ? null : '#fff')).style('stroke', (d) => (d.solid ? null : 'var(--ink)'));
+
+// ---- main map ----
+{
+  const fr = data.main;
+  const g = panel(fr);
+  const Q = projector(fr);
+  const [x, y, w, h] = fr.rect;
+  g.append('clipPath').attr('id', 'main-clip').append('rect').attr('x', x).attr('y', y).attr('width', w).attr('height', h);
+  const line = d3.line().x((p) => Q(p[0], p[1])[0]).y((p) => Q(p[0], p[1])[1]);
+  g.append('g').attr('clip-path', 'url(#main-clip)').selectAll('path').data(data.walls).join('path')
+    .attr('class', 'wall').attr('d', line);
+
+  // Scale bar and key to the symbols
+  const km = 2, bar = km * 1000 / fr.metres_per_px;
+  g.append('path').attr('d', `M${x + 14},${y + h - 20}v6h${bar}v-6`).attr('fill', 'none').attr('stroke', 'var(--ink)').attr('stroke-width', 1.5);
+  g.append('text').attr('class', 'scale halo').attr('x', x + 14 + bar / 2).attr('y', y + h - 20).attr('text-anchor', 'middle').text(`${km} km`);
+
+  const pts = data.hills.map((d) => Q(d.lon, d.lat));
+  const taken = pts.map(([px, py]) => [px - 7, py - 7, px + 7, py + 7]);
+  taken.push([x, y + h - 42, x + bar + 28, y + h]);
+  const nodes = g.selectAll('g.hill').data(data.hills).join('g').attr('class', 'hill');
+  nodes.each(function (d, i) {
+    const node = d3.select(this);
+    const [px, py] = pts[i];
+    const t = node.append('text').attr('class', 'halo');
+    t.append('tspan').attr('class', 'name').text(d.name);
+    const second = t.append('tspan').attr('class', 'height').attr('dy', 14).text(`${Math.round(d.m)} m`);
+    const tw = Math.max(t.node().firstChild.getComputedTextLength(), second.node().getComputedTextLength());
+    const th = 30;
+    let best = null;
+    for (const r of [9, 16, 28, 44, 64, 90]) {
+      for (const deg of [0, 180, -35, 35, -145, 145, -90, 90, -60, 60, -120, 120]) {
+        const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+        const ax = px + r * c, ay = py + r * s;
+        const bx = c > 0.3 ? ax : c < -0.3 ? ax - tw : ax - tw / 2;
+        const by = s > 0.9 ? ay : s < -0.9 ? ay - th : ay - th / 2;
+        const box = [bx, by, bx + tw, by + th];
+        const out = tw * th - overlap(box, [x + 6, y + 6, x + w - 6, y + h - 6]);
+        // A name nearer to another summit than to its own reads as that summit's
+        const gap = ([qx, qy]) => Math.hypot(Math.max(box[0] - qx, 0, qx - box[2]), Math.max(box[1] - qy, 0, qy - box[3]));
+        const confused = pts.filter((q, j) => j !== i && gap(q) < gap(pts[i]) + 7).length;
+        const cost = d3.sum(taken, (o) => overlap(box, o)) + 500 * confused + 4 * out + r * 1.5 + Math.abs(deg) * 0.02;
+        if (!best || cost < best.cost) best = { cost, box, r, bx, by, anchor: [ax, ay] };
+      }
+    }
+    taken.push(best.box);
+    t.attr('transform', `translate(${best.bx},${best.by + 13})`);
+    second.attr('x', 0);
+    if (best.r > 12) node.append('path').attr('class', 'leader').attr('d', `M${px},${py}L${best.anchor}`);
+    hillMarker(node.append('g').attr('transform', `translate(${px},${py})`), 14);
+  });
+
+  // The wall's name runs along its longest section, then everything else takes the room left
+  const longest = data.walls.map((s) => s.map((p) => Q(p[0], p[1])));
+  const seg = longest.sort((a, b) => d3.sum(d3.pairs(b), ([p, q]) => Math.hypot(p[0] - q[0], p[1] - q[1]))
+    - d3.sum(d3.pairs(a), ([p, q]) => Math.hypot(p[0] - q[0], p[1] - q[1])))[0];
+  if (seg) {
+    const path = seg[0][0] > seg[seg.length - 1][0] ? seg.slice().reverse() : seg;
+    g.append('path').attr('id', 'wall-line').attr('fill', 'none').attr('d', d3.line()(path));
+    const t = g.insert('text', 'g.hill').attr('class', 'wall-name halo').attr('dy', -5);
+    const tp = t.append('textPath').attr('href', '#wall-line').text('Mourne Wall');
+    const len = g.select('#wall-line').node().getTotalLength(), tw = tp.node().getComputedTextLength();
+    let best = null;
+    for (let s = 0; s + tw < len; s += 8) {
+      tp.attr('startOffset', s);
+      const boxes = d3.range(Math.ceil(tw / 10)).map((k) => {
+        const p = g.select('#wall-line').node().getPointAtLength(s + 5 + 10 * k);
+        return [p.x - 7, p.y - 12, p.x + 7, p.y + 2];
+      });
+      // Letters break apart round a kink, so prefer a straight run
+      const along = (u) => g.select('#wall-line').node().getPointAtLength(u);
+      const heading = d3.range(s, s + tw, 8).map((u) => { const p = along(u), q = along(u + 8); return Math.atan2(q.y - p.y, q.x - p.x); });
+      const turning = d3.sum(d3.pairs(heading), ([a, b]) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))));
+      const cost = d3.sum(boxes, (b) => d3.sum(taken, (o) => overlap(b, o))) + 400 * turning;
+      if (!best || cost < best.cost) best = { cost, s, boxes };
+    }
+    if (best) { tp.attr('startOffset', best.s); taken.push(...best.boxes); } else t.remove();
+  }
+  placeAll(g, data.names.filter((n) => n.panel === 'main'), Q, fr.rect, taken);
+  frameRect(g, fr.rect);
+}
+
+// ---- locator: where the map above is ----
+{
+  const fr = data.locator;
+  const g = panel(fr);
+  const Q = projector(fr);
+  const [x0, y0, x1, y1] = data.main.extent;
+  const deg = (mx, my) => [mx / R * 180 / Math.PI, (2 * Math.atan(Math.exp(my / R)) - Math.PI / 2) * 180 / Math.PI];
+  const [ax, ay] = Q(...deg(x0, y1)), [bx, by] = Q(...deg(x1, y0));
+  g.append('rect').attr('class', 'locator').attr('x', ax).attr('y', ay).attr('width', bx - ax).attr('height', by - ay)
+    .style('stroke', 'var(--secondary)').style('stroke-width', 2.5);
+  placeAll(g, data.names.filter((n) => n.panel === 'locator'), Q, fr.rect, [[ax, ay, bx, by]]);
+  frameRect(g, fr.rect);
+}
+
+// ---- key: all the summits, by height ----
+const kinds = [...new Set(d3.sort(data.hills, (d) => !d.solid).map((d) => d.list))];
+const perColumn = Math.ceil(data.hills.length / 2);
+const key = svg.append('g').attr('transform', 'translate(1488,728)');
+key.append('text').attr('class', 'panel-title').text('By height');
+const rows = key.selectAll('g.row').data(data.hills).join('g').attr('class', 'row')
+  .attr('transform', (d, i) => `translate(${i < perColumn ? 0 : 252},${30 + (i % perColumn) * Math.min(26, 504 / perColumn)})`);
+rows.append('rect').attr('y', -14).attr('width', 236).attr('height', 19).attr('fill', 'transparent');  // hover anywhere on the line
+hillMarker(rows.append('g').attr('transform', 'translate(5,-4)'), 10);
+rows.append('text').attr('x', 14).text((d) => d.name);
+rows.append('text').attr('class', 'num').attr('x', 236).attr('text-anchor', 'end').text((d) => `${Math.round(d.m)} m`);
+kinds.forEach((kind, i) => {
+  const item = key.append('g').attr('transform', `translate(${250 + 90 * i},-8)`);
+  hillMarker(item.append('g').datum({ solid: i === 0 }), 12);
+  item.append('text').attr('class', 'panel-count').attr('x', 11).attr('y', 4).text(kind);
+});
+
+// ---- hover: the same summit lights up in the overview, its inset and the key ----
+const tip = d3.select('#tip');
+function show(d, x, y) {
+  svg.classed('dim', true);
+  d3.selectAll('.hill, .row').classed('on', (o) => o === d);
+  tip.style('display', 'block')
+    .html(`<b>${d.name}</b>${d.alt ? ` <i>${d.alt}</i>` : ''}<br><span class="m">${d.m.toFixed(0)} m (${Math.round(d.m * 3.28084).toLocaleString('en-GB')} ft), drop ${Math.round(d.drop)} m</span><br>${d.list}, ${d.rank} of ${data.hills.length} by height`)
+    .style('left', `${Math.min(x + 12, innerWidth - 260)}px`).style('top', `${y + 12}px`);
+}
+function hide() { svg.classed('dim', false); d3.selectAll('.hill, .row').classed('on', false); tip.style('display', 'none'); }
+d3.selectAll('.hill, .row').on('pointermove', (e, d) => show(d, e.clientX, e.clientY)).on('pointerleave', hide);
+rows.attr('tabindex', 0).on('focus', (e, d) => { const b = e.currentTarget.getBoundingClientRect(); show(d, b.right, b.top); }).on('blur', hide);
+});
+</script>
+</body>
+</html>

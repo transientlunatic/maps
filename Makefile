@@ -417,3 +417,12 @@ export-styles-force:
 .PHONY: furths
 furths:
 	$(QGIS_PYTHON) scripts/make_furths.py
+
+# ---------------------------------------------------------------------------
+# The Mournes: the range on one sheet with the summits of an Irish hill list.
+# LIST is one of arderins-carns, arderins, vandeleur-lynams, hewitts.
+# ---------------------------------------------------------------------------
+LIST ?= arderins-carns
+.PHONY: mournes
+mournes:
+	$(QGIS_PYTHON) scripts/make_mournes.py --list $(LIST)
