@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Furths</title>
+<meta name="claude:search" content="A map of the Furths, the 3,000 ft summits of England, Wales and Ireland. An overview of the islands with a terrain inset for each cluster; hover a summit or its name in the list to pick it out.">
+<style>
+/*FONTS*/
+/* Colours and type from the Kentigern design system (github.com/transientlunatic/kentigern),
+   light theme. The terrain keeps the map's own colours. */
+:root {
+  --surface: #f4f2f0; --surface-raised: #ffffff; --ink: #2c1e10; --ink-muted: #6b665f;
+  --border-strong: #8a857e; --primary: #2d6a7f; --secondary: #962c26; --focus: #2d6a7f; --ocean: #145b70;
+  --sans: 'Lato', system-ui, sans-serif; --serif: 'EB Garamond', Georgia, serif; --mono: 'Source Code Pro', monospace;
+}
+html { background: var(--surface); }
+body { margin: 0; font-family: var(--sans); color: var(--ink); }
+svg { display: block; width: 100%; height: auto; max-width: 2000px; margin: 0 auto; fill: var(--ink); }
+.frame { fill: none; stroke: var(--border-strong); stroke-width: 1; }
+.locator { fill: none; stroke: var(--ink); stroke-width: 1.2; }
+.halo { paint-order: stroke; stroke: rgba(255,255,255,0.85); stroke-width: 3.5px; stroke-linejoin: round; }
+.title { font: italic 400 58px var(--serif); }
+.subtitle { font: 300 19px var(--sans); }
+.credit { font: 300 12px var(--sans); fill: var(--ink-muted); }
+.panel-title { font: italic 400 25px var(--serif); }
+.panel-count { font: 300 13px var(--sans); font-style: normal; }
+.name { font: 700 14px var(--sans); }
+.height, .scale { font: 400 11px var(--mono); }
+.leader { stroke: var(--ink); stroke-width: 0.8; fill: none; }
+.link { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.5; fill: none; }
+/* Natural features: serif italic, water in ocean teal, ranges in spaced capitals */
+.feature { font: italic 400 15px var(--serif); pointer-events: none; }
+.feature.water, .feature.river, .feature.sea { fill: var(--ocean); }
+.feature.land { fill: #4a3a2a; }
+.feature.range { font: 500 13px var(--serif); letter-spacing: 3px; text-transform: uppercase; fill: #4a3a2a; }
+.feature.sea { font-size: 19px; letter-spacing: 1px; }
+.overview-name { font-size: 14px; }
+.overview-name.range { font-size: 11px; letter-spacing: 1.5px; }
+.city { font: 400 12px var(--sans); }
+.hill { cursor: pointer; outline: none; }
+.dim .hill:not(.on) { opacity: 0.28; }
+.hill.on .name { fill: var(--secondary); }
+.hill.on path.marker { fill: var(--secondary); }
+.row { font: 300 13px var(--sans); cursor: pointer; outline: none; }
+.row .num { font: 400 12px var(--mono); fill: var(--ink-muted); }
+.row.on { fill: var(--secondary); font-weight: 700; }
+.row:focus-visible rect { stroke: var(--focus); stroke-width: 2; }
+#tip { position: fixed; pointer-events: none; background: var(--surface-raised); border: 1px solid var(--border-strong);
+       border-radius: 4px; box-shadow: 0 4px 14px #00000033; padding: 7px 10px; font-size: 13px; line-height: 1.45; display: none; }
+#tip .m { font-family: var(--mono); font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="tip"></div>
+<script>/*D3*/</script>
+<script>
+Promise.all([...document.fonts].map((f) => f.load())).then(function draw() {
+const data = /*DATA*/null;
+const [W, H] = data.size;
+const svg = d3.select('body').append('svg').attr('viewBox', `0 0 ${W} ${H}`);
+svg.append('rect').attr('width', W).attr('height', H).attr('fill', 'var(--surface)');
+svg.append('text').attr('class', 'title').attr('x', 24).attr('y', 66).text('The Furths');
+svg.append('text').attr('class', 'subtitle').attr('x', 26).attr('y', 102)
+  .text(`The ${data.hills.length} summits of 3,000 ft and over in England, Wales and Ireland: the Munros furth of Scotland`);
+['Hills: Database of British and Irish Hills (CC BY 4.0). Elevation: Copernicus GLO-30 (© DLR, Airbus; EU and ESA).',
+ 'Water and woodland: © ESA WorldCover 2021. Names: © OpenStreetMap contributors via Overture Maps; ocean from Natural Earth.']
+  .forEach((line, i) => svg.append('text').attr('class', 'credit').attr('x', W - 24).attr('y', 86 + 17 * i).attr('text-anchor', 'end').text(line));
+
+const R = 6378137;
+const merc = (lon, lat) => [R * lon * Math.PI / 180, R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
+function projector(fr) {
+  const [x, y, w, h] = fr.rect, [x0, y0, x1, y1] = fr.extent;
+  return (lon, lat) => { const [mx, my] = merc(lon, lat); return [x + (mx - x0) / (x1 - x0) * w, y + (y1 - my) / (y1 - y0) * h]; };
+}
+function panel(fr) {
+  const [x, y, w, h] = fr.rect;
+  const g = svg.append('g');
+  g.append('image').attr('href', fr.image).attr('x', x).attr('y', y).attr('width', w).attr('height', h).attr('preserveAspectRatio', 'none');
+  return g;
+}
+const frameRect = (g, [x, y, w, h]) => g.append('rect').attr('class', 'frame').attr('x', x).attr('y', y).attr('width', w).attr('height', h);
+const triangle = (s) => `M0,${-s * 0.577}L${s / 2},${s * 0.289}L${-s / 2},${s * 0.289}Z`;
+function marker(sel, size) {
+  return sel.append('path').attr('class', 'marker').attr('d', triangle(size))
+    .attr('fill', 'var(--ink)').attr('stroke', '#fff').attr('stroke-width', 1.2).attr('stroke-linejoin', 'round');
+}
+
+const overlap = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+
+// Write each name at its source's position, shifted no further than it takes to clear what is there
+function placeNames(g, names, Q, [x, y, w, h], taken, extra) {
+  for (const n of names) {
+    const [px, py] = Q(n.lon, n.lat);
+    const t = g.insert('text', 'g.hill').attr('class', `feature halo ${extra} ${n.kind}`).attr('text-anchor', 'middle').attr('dy', '0.35em').text(n.name);
+    const tw = t.node().getComputedTextLength(), th = 15;
+    const a = n.angle * Math.PI / 180;
+    const bw = Math.abs(tw * Math.cos(a)) + Math.abs(th * Math.sin(a)), bh = Math.abs(tw * Math.sin(a)) + Math.abs(th * Math.cos(a));
+    // A tilted name is covered by a chain of small boxes rather than one big one around it
+    const pieces = Math.max(1, Math.round(tw / 22));
+    const boxesAt = (cx, cy) => d3.range(pieces).map((k) => {
+      const u = ((k + 0.5) / pieces - 0.5) * tw;
+      const qx = cx + u * Math.cos(a), qy = cy + u * Math.sin(a);
+      const hw = (Math.abs(tw / pieces * Math.cos(a)) + Math.abs(th * Math.sin(a))) / 2;
+      const hh = (Math.abs(tw / pieces * Math.sin(a)) + Math.abs(th * Math.cos(a))) / 2;
+      return [qx - hw, qy - hh, qx + hw, qy + hh];
+    });
+    let best = null;
+    // Stay close: a name far from its feature points at something else
+    for (const r of [0, 10, 16, 22, 30, 38, 48, ...(n.kind === 'water' ? [58, 68] : [])]) {
+      for (const deg of r ? [90, -90, 0, 180, 45, 135, -45, -135, 20, 160, -20, -160] : [0]) {
+        const cx = px + r * Math.cos(deg * Math.PI / 180), cy = py + r * Math.sin(deg * Math.PI / 180);
+        if (cx - bw / 2 < x + 4 || cx + bw / 2 > x + w - 4 || cy - bh / 2 < y + 4 || cy + bh / 2 > y + h - 4) continue;
+        const parts = boxesAt(cx, cy);
+        const cost = d3.sum(parts, (p) => d3.sum(taken, (o) => overlap(p, o)));
+        if (!best || cost < best.cost - 1) best = { cost, cx, cy, parts };
+      }
+    }
+    if (!best || best.cost > 40) { t.remove(); console.warn(`no room for ${n.name}`); continue; }
+    taken.push(...best.parts);
+    t.attr('transform', `translate(${best.cx},${best.cy}) rotate(${n.angle})`);
+  }
+}
+
+// ---- overview ----
+const over = panel(data.overview);
+const P = projector(data.overview);
+// Locator boxes on the overview, joined to their insets
+const links = svg.append('g');
+const boxes = svg.append('g');
+for (const fr of data.insets) {
+  const members = data.hills.filter((h) => h.inset === fr.id);
+  const pts = members.map((h) => P(h.lon, h.lat));
+  const cx = d3.mean(d3.extent(pts, (p) => p[0])), cy = d3.mean(d3.extent(pts, (p) => p[1]));
+  const half = 13;
+  const [x, y, w, h] = fr.rect;
+  const tx = Math.max(x, Math.min(cx, x + w)), ty = Math.max(y, Math.min(cy, y + h));  // nearest point of the inset
+  const len = Math.hypot(tx - cx, ty - cy);
+  links.append('path').attr('class', 'link').attr('d', `M${cx + (tx - cx) * half / len},${cy + (ty - cy) * half / len}L${tx},${ty}`);
+  boxes.append('rect').attr('class', 'locator').attr('x', cx - half).attr('y', cy - half).attr('width', 2 * half).attr('height', 2 * half);
+}
+const overHills = svg.append('g').selectAll('g').data(data.hills).join('g').attr('class', 'hill')
+  .attr('transform', (d) => `translate(${P(d.lon, d.lat)})`);
+marker(overHills, 8);
+{
+  const names = data.names.filter((n) => n.panel === 'overview');
+  const taken = data.hills.map((h) => { const [px, py] = P(h.lon, h.lat); return [px - 5, py - 5, px + 5, py + 5]; });
+  boxes.selectAll('rect').each(function () { const b = this.getBBox(); taken.push([b.x, b.y, b.x + b.width, b.y + b.height]); });
+  const layer = svg.append('g');
+  for (const n of names.filter((n) => n.kind === 'city')) {
+    const [px, py] = P(n.lon, n.lat);
+    layer.append('circle').attr('cx', px).attr('cy', py).attr('r', 3).attr('fill', '#fff').attr('stroke', '#444');
+    const t = layer.append('text').attr('class', 'city halo').attr('x', px + 6).attr('y', py + 4).text(n.name);
+    taken.push([px - 4, py - 7, px + 8 + t.node().getComputedTextLength(), py + 7]);
+  }
+  placeNames(layer, names.filter((n) => n.kind !== 'city'), P, data.overview.rect, taken, 'overview-name');
+}
+frameRect(svg, data.overview.rect);
+
+// ---- insets ----
+for (const fr of data.insets) {
+  const g = panel(fr);
+  const Q = projector(fr);
+  const [x, y, w, h] = fr.rect;
+  const members = data.hills.filter((d) => d.inset === fr.id);
+  const pts = members.map((d) => Q(d.lon, d.lat));
+  const title = g.append('text').attr('class', 'panel-title halo').attr('x', x + 12).attr('y', y + 27).text(fr.title);
+  title.append('tspan').attr('dx', 10).attr('class', 'panel-count').text(`${members.length} summit${members.length > 1 ? 's' : ''}`);
+
+  // Scale bar
+  const km = fr.metres_per_px * w > 14000 ? 3 : 2;
+  const bar = km * 1000 / fr.metres_per_px;
+  g.append('path').attr('d', `M${x + 14},${y + h - 20}v6h${bar}v-6`).attr('fill', 'none').attr('stroke', 'var(--ink)').attr('stroke-width', 1.5);
+  g.append('text').attr('class', 'scale halo').attr('x', x + 14 + bar / 2).attr('y', y + h - 20).attr('text-anchor', 'middle').text(`${km} km`);
+
+  // Names: each takes the nearest free spot around its summit, highest summits first
+  const taken = pts.map(([px, py]) => [px - 7, py - 7, px + 7, py + 7]);
+  taken.push([x, y, x + 290, y + 36], [x, y + h - 42, x + bar + 28, y + h]);
+  const leaders = [];
+  const nodes = g.selectAll('g.hill').data(members).join('g').attr('class', 'hill');
+  nodes.each(function (d, i) {
+    const node = d3.select(this);
+    const [px, py] = pts[i];
+    const t = node.append('text').attr('class', 'halo');
+    t.append('tspan').attr('class', 'name').text(d.name);
+    const second = t.append('tspan').attr('class', 'height').attr('dy', 14).text(`${Math.round(d.m)} m`);
+    const tw = Math.max(t.node().firstChild.getComputedTextLength(), second.node().getComputedTextLength());
+    const th = 30;
+    let best = null;
+    for (const r of [9, 16, 28, 44, 64, 90]) {
+      for (const deg of [0, 180, -35, 35, -145, 145, -90, 90, -60, 60, -120, 120]) {
+        const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+        const ax = px + r * c, ay = py + r * s;
+        const bx = c > 0.3 ? ax : c < -0.3 ? ax - tw : ax - tw / 2;
+        const by = s > 0.9 ? ay : s < -0.9 ? ay - th : ay - th / 2;
+        const box = [bx, by, bx + tw, by + th];
+        const out = tw * th - overlap(box, [x + 6, y + 6, x + w - 6, y + h - 6]);
+        // A name nearer to another summit than to its own reads as that summit's
+        const gap = ([qx, qy]) => Math.hypot(Math.max(box[0] - qx, 0, qx - box[2]), Math.max(box[1] - qy, 0, qy - box[3]));
+        const confused = pts.filter((q, j) => j !== i && gap(q) < gap(pts[i]) + 7).length;
+        const cost = d3.sum(taken, (o) => overlap(box, o)) + 500 * confused + 4 * out + r * 1.5 + Math.abs(deg) * 0.02;
+        if (!best || cost < best.cost) best = { cost, box, r, bx, by, anchor: [ax, ay] };
+      }
+    }
+    taken.push(best.box);
+    t.attr('transform', `translate(${best.bx},${best.by + 13})`);
+    second.attr('x', 0);
+    if (best.r > 12) node.append('path').attr('class', 'leader').attr('d', `M${px},${py}L${best.anchor}`);
+    marker(node.append('g').attr('transform', `translate(${px},${py})`), 14);
+  });
+
+  // Natural features go in what room the summits leave, in the order of names.json
+  placeNames(g, data.names.filter((n) => n.panel === fr.id), Q, fr.rect, taken, '');
+  frameRect(g, fr.rect);
+}
+
+// ---- key: all the summits, by height ----
+const key = svg.append('g').attr('transform', 'translate(24,992)');
+key.append('text').attr('class', 'panel-title').text('By height');
+const rows = key.selectAll('g.row').data(data.hills).join('g').attr('class', 'row')
+  .attr('transform', (d, i) => `translate(${i < 17 ? 0 : 256},${24 + (i % 17) * 17.4})`);
+rows.append('rect').attr('y', -13).attr('width', 244).attr('height', 17.4).attr('fill', 'transparent');  // hover anywhere on the line
+rows.append('text').text((d) => `${d.rank}. ${d.name}`);
+rows.append('text').attr('class', 'num').attr('x', 238).attr('text-anchor', 'end').text((d) => `${Math.round(d.m)} m`);
+
+// ---- hover: the same summit lights up in the overview, its inset and the key ----
+const tip = d3.select('#tip');
+function show(d, x, y) {
+  svg.classed('dim', true);
+  d3.selectAll('.hill, .row').classed('on', (o) => o === d);
+  tip.style('display', 'block')
+    .html(`<b>${d.name}</b>${d.alt ? ` <i>${d.alt}</i>` : ''}<br><span class="m">${d.m.toFixed(0)} m (${Math.round(d.m * 3.28084).toLocaleString('en-GB')} ft), drop ${Math.round(d.drop)} m</span><br>${d.country}, ${d.rank} of ${data.hills.length} by height`)
+    .style('left', `${Math.min(x + 12, innerWidth - 260)}px`).style('top', `${y + 12}px`);
+}
+function hide() { svg.classed('dim', false); d3.selectAll('.hill, .row').classed('on', false); tip.style('display', 'none'); }
+d3.selectAll('.hill, .row').on('pointermove', (e, d) => show(d, e.clientX, e.clientY)).on('pointerleave', hide);
+rows.attr('tabindex', 0).on('focus', (e, d) => { const b = e.currentTarget.getBoundingClientRect(); show(d, b.right, b.top); }).on('blur', hide);
+});
+</script>
+</body>
+</html>
