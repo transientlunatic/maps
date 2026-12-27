@@ -436,3 +436,9 @@ MODEL_ARGS ?=
 .PHONY: model
 model:
 	$(QGIS_PYTHON) scripts/make_model.py $(HILLS) $(MODEL_ARGS)
+
+# A collectors' set: a rectangle with one jigsaw piece for each Munro, to a common standard.
+SET ?= mamores
+.PHONY: model-set
+model-set:
+	$(QGIS_PYTHON) scripts/make_model.py --set $(SET)

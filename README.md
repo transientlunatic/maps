@@ -382,6 +382,26 @@ where it has been flown (credit: Crown copyright Scottish Government, SEPA and S
 
 <img src="docs/samples/model.jpg" width="800" alt="Buachaille Etive Mòr as two jigsaw pieces">
 
+### Collectors' sets
+
+`make model-set SET=mamores` makes a set: a rectangle of ground with one jigsaw piece for each Munro
+in it, cut along the glens and through the cols, so all the joins are inside and the outer edges are
+straight. Every set shares one standard, so sets look alike and stand together:
+
+| | |
+|---|---|
+| Scale | 1:50,000 (2 cm to a kilometre) |
+| Vertical | 1.5 times, measured from sea level with 2 mm beneath |
+| Frame | 1 km beyond the outermost summits |
+| Joins | 0.3 mm gap, 3 mm radius knobs |
+| Underside | name and height, cut 0.6 mm deep |
+
+The Mamores (`mamores`) are ten pieces making 256 x 92 mm. `buachaille-etive-mor` is the other set so
+far; add more to `SETS` in `scripts/make_model.py`, or name the hills with `--set`. A knob is only
+placed where it fits, so some short joins are plain. Elevation is Copernicus GLO-30 throughout.
+
+<img src="docs/samples/model-set.jpg" width="800" alt="The Mamores as a ten-piece jigsaw">
+
 ## Editing the styling
 
 Layer styles are stored as `.qml` files in `styling/` so they can be diffed.

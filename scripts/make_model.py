@@ -18,7 +18,11 @@ has been flown. Gaps are filled from the Copernicus GLO-30 elevation (30 m, a su
 it includes trees), blended in over 150 m; --dem copernicus uses it for everything, for an even
 texture where the LiDAR covers only part of a model.
 
-Needs numpy and the GDAL Python bindings.
+With --set, the hills of one of the SETS below (or those named) are made to the collectors'
+standard: one jigsaw piece each, together making a rectangle, all at the same scale with
+heights from sea level, and each with its name cut into its underside.
+
+Needs numpy and the GDAL Python bindings (and Pillow for --set).
 """
 import argparse
 import csv
@@ -26,6 +30,7 @@ import math
 import os
 import re
 import sys
+import textwrap
 import urllib.error
 import urllib.request
 
@@ -39,6 +44,23 @@ LIDAR = "https://srsp-open-data.s3.eu-west-2.amazonaws.com/lidar"
 COPERNICUS = ("https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_{ns}_00_{ew}_00_DEM/"
               "Copernicus_DSM_COG_10_{ns}_00_{ew}_00_DEM.tif")
 NODATA = -9999.0
+# The collectors' standard, so that the pieces of every set look alike and stand together
+STANDARD = {
+    "scale": 50000,         # 2 cm to a kilometre
+    "exaggeration": 1.5,
+    "base_mm": 2,           # under sea level, which every set is measured from
+    "margin_km": 1,         # ground around the outermost summits
+    "cell_mm": 0.3,
+    "gap_mm": 0.3,
+    "knob_mm": 3,
+    "dem": "copernicus",    # even texture everywhere; the LiDAR is patchy
+    "engrave_mm": 0.6,      # depth of the name under each piece
+}
+SETS = {
+    "mamores": ["Mullach nan Coirean", "Stob Ban", "Sgurr a' Mhaim", "Am Bodach", "Stob Coire a' Chairn",
+                "An Gearanach", "Na Gruagaichean", "Binnein Mor", "Binnein Beag", "Sgurr Eilde Mor"],
+    "buachaille-etive-mor": ["Buachaille Etive Mor - Stob Dearg", "Buachaille Etive Mor - Stob na Broige"],
+}
 # A cell's neighbours: row and column steps, and how far away they are
 AROUND = [(r, c, math.hypot(r, c)) for r in (-1, 0, 1) for c in (-1, 0, 1) if r or c]
 
@@ -135,7 +157,13 @@ def elevation(bounds, shape, source):
         print("LiDAR: " + ", ".join(u.rsplit("/", 1)[1] for u in urls), file=sys.stderr)
     if gaps.any():
         cop = copernicus_urls(bounds)
-        fill = warp(cop, bounds, shape, "cubic") if cop else np.zeros(shape, np.float32)
+        # The tiles are joined first, so that resampling runs across their edges without a seam
+        fill = np.zeros(shape, np.float32)
+        if cop:
+            mosaic = gdal.BuildVRT("", ["/vsicurl/" + u for u in cop])
+            fill = gdal.Warp("", mosaic, format="MEM", dstSRS="EPSG:27700", outputBounds=bounds,
+                             width=shape[1], height=shape[0], resampleAlg="cubic",
+                             outputType=gdal.GDT_Float32, dstNodata=NODATA).ReadAsArray()
         fill[fill == NODATA] = 0
         if gaps.all():
             return fill, 0.0
@@ -217,31 +245,56 @@ def pieces(labels, cols, names, x, y, cell, gap, knob):
         f = np.where(inside, distance_to(~inside) - 0.5, 0.5 - distance_to(inside)) * cell
         fields.append(smooth(f.astype(np.float64)))
 
+    taken = np.zeros(labels.shape, bool)  # ground already used by a knob or its socket
+    edge = 2 * gap + 1
+    inner = (x >= edge) & (x <= x.max() - edge) & (y >= edge) & (y <= y.max() - edge)
+    knobs = []
     for (i, j), (r, c) in sorted(cols.items()):
-        at = np.array((x[r, c], y[r, c]))
-        near = np.hypot(x - at[0], y - at[1]) < knob
+        # where the two territories meet, nearest the col first
+        seam = (labels == i) & (np.abs(fields[i]) < cell) & (np.abs(fields[j]) < cell)
+        rows, columns = np.nonzero(seam)
+        order = np.argsort(np.hypot(x[rows, columns] - x[r, c], y[rows, columns] - y[r, c]))
         dy, dx = np.gradient(fields[i])
-        n = -np.array((dx[near].mean(), dy[near].mean()))  # out of i, into j
-        n /= np.linalg.norm(n)
-        u = (x - at[0]) * n[0] + (y - at[1]) * n[1]
-        v = (y - at[1]) * n[0] - (x - at[0]) * n[1]
-        head = knob - np.hypot(u - 1.1 * knob, v)
-        neck = np.minimum.reduce([0.55 * knob - np.abs(v), 1.1 * knob - u, u + knob])
-        shape = np.maximum(head, neck)
+        for k in order[::4]:
+            at = np.array((x[rows[k], columns[k]], y[rows[k], columns[k]]))
+            near = np.hypot(x - at[0], y - at[1]) < knob
+            n = -np.array((dx[near].mean(), dy[near].mean()))  # out of i, into j
+            if np.linalg.norm(n) < 0.5 * cell:  # a kink in the seam
+                continue
+            n /= np.linalg.norm(n)
+            u = (x - at[0]) * n[0] + (y - at[1]) * n[1]
+            v = (y - at[1]) * n[0] - (x - at[0]) * n[1]
+            head = knob - np.hypot(u - 1.1 * knob, v)
+            neck = np.minimum.reduce([0.55 * knob - np.abs(v), 1.1 * knob - u, u + knob])
+            shape = np.maximum(head, neck)
+            room = shape > -1.5  # the knob and a little wall around its socket
+            # It must lie on these two pieces only, clear of the frame and of other knobs, with
+            # the head wholly in piece j and the root of the neck in piece i
+            if (room & (~inner | taken | ((labels != i) & (labels != j)))).any():
+                continue
+            if (labels[(head > 0) & (u > 1.1 * knob)] != j).any() or (labels[(neck > 0) & (u < -0.5 * knob)] != i).any():
+                continue
+            taken |= room
+            knobs.append((i, shape))
+            break
+        else:
+            print(f"  no room for a knob between pieces {i + 1} and {j + 1}", file=sys.stderr)
+    for i, shape in knobs:
         fields = [np.maximum(f, shape) if k == i else np.minimum(f, -shape) for k, f in enumerate(fields)]
     return [f - gap / 2 for f in fields]
 
 
-def solid(x, y, top, field):
+def solid(x, y, top, field, bottom=None):
     """Triangles (m, 3, 3) of the closed solid under the heights `top` where `field` is positive.
 
     Each grid triangle is clipped to the field, the base mirrors the top, and walls join them
-    along the cut, so the mesh is closed whatever the outline.
+    along the cut, so the mesh is closed whatever the outline. The base is flat unless the
+    heights `bottom` shape it.
     """
     field = np.where(np.abs(field) < 1e-4, 1e-4, field)
-    v = np.stack([x, y, top, field], axis=-1)
+    v = np.stack([x, y, top, field, np.zeros_like(top) if bottom is None else bottom], axis=-1)
     a, b, c, d = v[:-1, :-1], v[:-1, 1:], v[1:, 1:], v[1:, :-1]  # anticlockwise from above
-    tris = np.concatenate([np.stack([a, b, c], -2), np.stack([a, c, d], -2)]).reshape(-1, 3, 4)
+    tris = np.concatenate([np.stack([a, b, c], -2), np.stack([a, c, d], -2)]).reshape(-1, 3, 5)
     inside = tris[..., 3] > 0
     count = inside.sum(1)
 
@@ -253,7 +306,7 @@ def solid(x, y, top, field):
     def cross(p, q):
         """Where the field is zero between p (inside) and q (outside)."""
         t = p[:, 3] / (p[:, 3] - q[:, 3])
-        return (p + t[:, None] * (q - p))[:, :3]
+        return p + t[:, None] * (q - p)
 
     one = turn(count == 1, inside)  # p inside
     p, q, r = one[:, 0], one[:, 1], one[:, 2]
@@ -263,12 +316,14 @@ def solid(x, y, top, field):
     ts, us = cross(t, s), cross(u, s)
 
     surface = np.concatenate([
-        tris[count == 3][..., :3],
-        np.stack([p[:, :3], pq, pr], 1),
-        np.stack([t[:, :3], u[:, :3], us], 1),
-        np.stack([t[:, :3], us, ts], 1),
+        tris[count == 3],
+        np.stack([p, pq, pr], 1),
+        np.stack([t, u, us], 1),
+        np.stack([t, us, ts], 1),
     ])
-    base = surface[:, ::-1] * (1, 1, 0)
+    under = surface[..., [0, 1, 4]]
+    surface = surface[..., :3]
+    base = under[:, ::-1]
 
     # Walls stand on the edges of the surface that only one triangle has
     _, ids = np.unique(surface.reshape(-1, 3), axis=0, return_inverse=True)
@@ -278,7 +333,8 @@ def solid(x, y, top, field):
     rim = np.flatnonzero(uses[where.ravel()] == 1)
     start = surface.reshape(-1, 3)[rim]
     end = np.roll(surface, -1, 1).reshape(-1, 3)[rim]
-    start0, end0 = start * (1, 1, 0), end * (1, 1, 0)
+    start0 = under.reshape(-1, 3)[rim]
+    end0 = np.roll(under, -1, 1).reshape(-1, 3)[rim]
     walls = np.concatenate([np.stack([start0, end0, end], 1), np.stack([start0, end, start], 1)])
     return np.concatenate([surface, base, walls]).astype(np.float32)
 
@@ -298,9 +354,49 @@ def slugify(name):
     return re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-")
 
 
+def engraving(lines, field, cell):
+    """How deep (0 to 1) to cut under each vertex to write the lines in the middle of a piece.
+
+    The text is mirrored, to be read from below with north at the top.
+    """
+    from PIL import Image, ImageDraw, ImageFont
+
+    fine = 4  # drawing pixels to a mesh cell
+    # The point furthest from any edge, the frame's included
+    ny, nx = field.shape
+    frame = np.minimum.outer(np.minimum(np.arange(ny), np.arange(ny)[::-1]),
+                             np.minimum(np.arange(nx), np.arange(nx)[::-1])) * cell
+    field = np.minimum(field, frame)
+    r, c = np.unravel_index(field.argmax(), field.shape)
+    room = 1.7 * field[r, c] / cell * fine
+
+    def font(size):
+        try:
+            return ImageFont.truetype("Lato-Bold.ttf", size)
+        except OSError:
+            return ImageFont.load_default(size)
+
+    size = round(5 / cell * fine)  # 5 mm letters, or smaller to fit
+    widest = max(font(size).getlength(t) for t in lines)
+    size = int(size * min(1, room / widest))
+    if size * cell / fine < 2.5:
+        print(f"  no room to write {lines[0]} legibly", file=sys.stderr)
+        return np.zeros(field.shape)
+    img = Image.new("L", (field.shape[1] * fine, field.shape[0] * fine), 0)
+    ImageDraw.Draw(img).multiline_text((img.width / 2, img.height / 2), "\n".join(lines), fill=255,
+                                       font=font(size), anchor="mm", align="center")
+    box = img.getbbox()
+    text = img.crop(box).transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    img = Image.new("L", img.size, 0)  # south row first from here, so turn the text over
+    img.paste(text.transpose(Image.Transpose.FLIP_TOP_BOTTOM),
+              (int(c * fine - text.width / 2), int(r * fine - text.height / 2)))
+    small = img.resize((field.shape[1], field.shape[0]), Image.Resampling.BOX)
+    return np.where(field > 1, np.asarray(small, np.float64) / 255, 0)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("hills", nargs="+", help="names as in sources/dobih.csv, or parts of them")
+    ap.add_argument("hills", nargs="*", help="names as in sources/dobih.csv, or parts of them")
     ap.add_argument("--scale", type=float, default=40000, help="1 to this (default 40000: 2.5 cm a km)")
     ap.add_argument("--margin-km", type=float, default=1, help="ground beyond the summits (default 1)")
     ap.add_argument("--exaggeration", type=float, default=1, help="vertical exaggeration (default 1, true shape)")
@@ -310,10 +406,19 @@ def main():
     ap.add_argument("--gap-mm", type=float, default=0.3, help="clearance between pieces (default 0.3)")
     ap.add_argument("--knob-mm", type=float, default=4, help="radius of the jigsaw knobs (default 4)")
     ap.add_argument("--dem", choices=("auto", "copernicus"), default="auto")
+    ap.add_argument("--set", nargs="?", const="", metavar="NAME", choices=["", *SETS],
+                    help=f"make a set to the standard ({', '.join(SETS)}, or the hills named)")
     ap.add_argument("--out-dir", default=os.path.join(ROOT, "data", "models"))
     args = ap.parse_args()
     os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
 
+    if args.set is not None:
+        vars(args).update({k: v for k, v in STANDARD.items() if k != "engrave_mm"})
+        args.hills = SETS.get(args.set, args.hills)
+        if args.set:
+            args.out_dir = os.path.join(args.out_dir, args.set)
+    if not args.hills:
+        ap.error("name some hills, or a set")
     hills = [find_hill(h) for h in args.hills]
     names = [re.sub(r"\s*\[.*\]\s*$", "", h["Name"].strip()) for h in hills]
     summits = np.array([(float(h["Xcoord"]), float(h["Ycoord"])) for h in hills])
@@ -329,7 +434,8 @@ def main():
     bounds = (x0, y0, x0 + nx * ground_cell, y0 + ny * ground_cell)
     z, lidar = elevation(bounds, (ny, nx), args.dem)
     z = z[::-1].astype(np.float64)  # south row first
-    top = args.base_mm + (z - z.min()) * 1000 / args.scale * args.exaggeration
+    datum = 0 if args.set is not None else z.min()
+    top = args.base_mm + np.maximum(z - datum, 0) * 1000 / args.scale * args.exaggeration
     x, y = np.meshgrid(np.arange(nx) * args.cell_mm, np.arange(ny) * args.cell_mm)
 
     if len(hills) == 1:
@@ -346,7 +452,14 @@ def main():
           f"{(ny - 1) * args.cell_mm:.0f} x {top.max():.1f} mm", file=sys.stderr)
     os.makedirs(args.out_dir, exist_ok=True)
     for name, field in zip(names, fields):
-        tris = solid(x, y, top, field)
+        text = None
+        if args.set is not None:
+            metres = next(float(h["Metres"]) for h, n in zip(hills, names) if n == name)
+            short = name.split(" - ")[-1]
+            lines = textwrap.wrap(short, max(12, (len(short) + 1) // 2 + 2), break_long_words=False)
+            text = engraving([*lines, f"{metres:.0f} m"], field, args.cell_mm)
+            text = text * STANDARD["engrave_mm"]
+        tris = solid(x, y, top, field, text)
         out = os.path.join(args.out_dir, slugify(name) + ".stl")
         write_stl(out, tris)
         size = np.ptp(tris.reshape(-1, 3), axis=0)
