@@ -379,7 +379,7 @@ def engraving(lines, field, cell):
     size = round(5 / cell * fine)  # 5 mm letters, or smaller to fit
     widest = max(font(size).getlength(t) for t in lines)
     size = int(size * min(1, room / widest))
-    if size * cell / fine < 2.5:
+    if size * cell / fine < 3.5:  # smaller is too fine for a 0.4 mm nozzle
         print(f"  no room to write {lines[0]} legibly", file=sys.stderr)
         return np.zeros(field.shape)
     img = Image.new("L", (field.shape[1] * fine, field.shape[0] * fine), 0)
