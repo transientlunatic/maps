@@ -442,3 +442,14 @@ SET ?= mamores
 .PHONY: model-set
 model-set:
 	$(QGIS_PYTHON) scripts/make_model.py --set $(SET)
+
+# ---------------------------------------------------------------------------
+# Box labels for a set of printed hill models: a square map for each piece, on A4.
+# LABEL_SIZE is the side of a label in mm.
+# ---------------------------------------------------------------------------
+LABEL_SET ?= mamores
+LABEL_SIZE ?= 90
+.PHONY: labels
+labels:
+	$(QGIS_PYTHON) scripts/make_label.py $(LABEL_SET) --size $(LABEL_SIZE)
+	node scripts/label_pdf.js data/labels/$(LABEL_SET)/labels.html

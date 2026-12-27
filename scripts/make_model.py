@@ -530,6 +530,45 @@ def stamp(text, field, centre, fine):
     return np.where(field > 1, np.asarray(small, np.float64) / 255, 0)
 
 
+def model_grid(hills, args):
+    """The ground of a model and each hill's piece of it.
+
+    `args` carries the model's scale, mesh, margins and set, as main() gathers them. Returns the
+    heights (south row first), the mesh in mm, the National Grid position of its south west
+    corner, and for each hill the field that is positive inside its piece.
+    """
+    names = [re.sub(r"\s*\[.*\]\s*$", "", h["Name"].strip()) for h in hills]
+    summits = np.array([(float(h["Xcoord"]), float(h["Ycoord"])) for h in hills])
+    ground_cell = args.cell_mm * args.scale / 1000  # m
+    frame = FRAMES.get(args.set, (args.margin_km,) * 4)
+    west_south, east_north = np.array(frame[:2]) * 1000, np.array(frame[2:]) * 1000
+    origin = summits.min(0) - west_south
+    nx, ny = (np.ceil((summits.max(0) + east_north - origin) / ground_cell).astype(int) + 1).tolist()
+    if nx * ny > 4e6:
+        sys.exit(f"That is a mesh of {nx} by {ny}: are these hills neighbours? (or use a larger --cell-mm)")
+
+    # One sample per mesh vertex, so each is at the centre of a pixel
+    x0, y0 = origin - ground_cell / 2
+    bounds = (x0, y0, x0 + nx * ground_cell, y0 + ny * ground_cell)
+    z, lidar = elevation(bounds, (ny, nx), args.dem)
+    z = z[::-1].astype(np.float64)  # south row first
+    x, y = np.meshgrid(np.arange(nx) * args.cell_mm, np.arange(ny) * args.cell_mm)
+    datum = 0 if args.set is not None else z.min()
+    top = args.base_mm + np.maximum(z - datum, 0) * 1000 / args.scale * args.exaggeration
+
+    if len(hills) == 1:
+        fields = [np.minimum.reduce([x, y, x.max() - x, y.max() - y])]  # the whole frame
+        tabs, pockets = [None], [np.zeros_like(top)]
+    else:
+        at = [tuple(((s - origin) / ground_cell).round().astype(int)[::-1]) for s in summits]
+        labels, cols = (slices if args.set in RIDGES else territories)(z, at)
+        for (i, j), (r, c) in sorted(cols.items()):
+            print(f"Col between {names[i]} and {names[j]}: {z[r, c]:.0f} m", file=sys.stderr)
+        fields, tabs, pockets = pieces(labels, cols, names, x, y, args.cell_mm, args.gap_mm, args.knob_mm, top)
+    return {"names": names, "z": z, "x": x, "y": y, "top": top, "origin": origin, "ground_cell": ground_cell,
+            "lidar": lidar, "fields": fields, "tabs": tabs, "pockets": pockets}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("hills", nargs="*", help="names as in sources/dobih.csv, or parts of them")
@@ -558,34 +597,11 @@ def main():
     if not args.hills:
         ap.error("name some hills, or a set")
     hills = [find_hill(h) for h in args.hills]
-    names = [re.sub(r"\s*\[.*\]\s*$", "", h["Name"].strip()) for h in hills]
-    summits = np.array([(float(h["Xcoord"]), float(h["Ycoord"])) for h in hills])
-    ground_cell = args.cell_mm * args.scale / 1000  # m
-    frame = FRAMES.get(args.set, (args.margin_km,) * 4)
-    west_south, east_north = np.array(frame[:2]) * 1000, np.array(frame[2:]) * 1000
-    origin = summits.min(0) - west_south
-    nx, ny = (np.ceil((summits.max(0) + east_north - origin) / ground_cell).astype(int) + 1).tolist()
-    if nx * ny > 4e6:
-        sys.exit(f"That is a mesh of {nx} by {ny}: are these hills neighbours? (or use a larger --cell-mm)")
-
-    # One sample per mesh vertex, so each is at the centre of a pixel
-    x0, y0 = origin - ground_cell / 2
-    bounds = (x0, y0, x0 + nx * ground_cell, y0 + ny * ground_cell)
-    z, lidar = elevation(bounds, (ny, nx), args.dem)
-    z = z[::-1].astype(np.float64)  # south row first
-    datum = 0 if args.set is not None else z.min()
-    top = args.base_mm + np.maximum(z - datum, 0) * 1000 / args.scale * args.exaggeration
-    x, y = np.meshgrid(np.arange(nx) * args.cell_mm, np.arange(ny) * args.cell_mm)
-
-    if len(hills) == 1:
-        fields = [np.minimum.reduce([x, y, x.max() - x, y.max() - y])]  # the whole frame
-        tabs, pockets = [None], [np.zeros_like(top)]
-    else:
-        at = [tuple(((s - origin) / ground_cell).round().astype(int)[::-1]) for s in summits]
-        labels, cols = (slices if args.set in RIDGES else territories)(z, at)
-        for (i, j), (r, c) in sorted(cols.items()):
-            print(f"Col between {names[i]} and {names[j]}: {z[r, c]:.0f} m", file=sys.stderr)
-        fields, tabs, pockets = pieces(labels, cols, names, x, y, args.cell_mm, args.gap_mm, args.knob_mm, top)
+    grid = model_grid(hills, args)
+    names, z, x, y, top = grid["names"], grid["z"], grid["x"], grid["y"], grid["top"]
+    ground_cell, lidar, fields = grid["ground_cell"], grid["lidar"], grid["fields"]
+    tabs, pockets = grid["tabs"], grid["pockets"]
+    nx, ny = z.shape[::-1]
 
     print(f"1:{args.scale:,.0f}, ground {z.min():.0f} to {z.max():.0f} m, {lidar:.0%} from LiDAR "
           f"({ground_cell:.1f} m mesh), whole model {(nx - 1) * args.cell_mm:.0f} x "
