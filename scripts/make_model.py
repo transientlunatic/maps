@@ -248,11 +248,12 @@ def smooth(f, radius=3):
     return f
 
 
-def pieces(labels, cols, names, x, y, cell, gap, knob):
+def pieces(labels, cols, names, x, y, cell, gap, knob, summits=()):
     """For each summit, a field over the model (mm) that is positive inside its piece.
 
     It is the distance to the edge of the summit's territory, with a knob added at each col
-    on one side and taken from the other.
+    on one side and taken from the other. No knob or socket comes within a knob's radius of
+    any of the `summits` (row, column), so that no top is cut into.
     """
     fields = []
     for i in range(len(names)):
@@ -260,7 +261,9 @@ def pieces(labels, cols, names, x, y, cell, gap, knob):
         f = np.where(inside, distance_to(~inside) - 0.5, 0.5 - distance_to(inside)) * cell
         fields.append(smooth(f.astype(np.float64)))
 
-    taken = np.zeros(labels.shape, bool)  # ground already used by a knob or its socket
+    taken = np.zeros(labels.shape, bool)  # ground that knobs and sockets must keep off
+    for r, c in summits:
+        taken |= np.hypot(x - x[r, c], y - y[r, c]) < knob
     edge = 2 * gap + 1
     inner = (x >= edge) & (x <= x.max() - edge) & (y >= edge) & (y <= y.max() - edge)
     knobs = []
@@ -283,7 +286,7 @@ def pieces(labels, cols, names, x, y, cell, gap, knob):
             neck = np.minimum.reduce([0.55 * knob - np.abs(v), 1.1 * knob - u, u + knob])
             shape = np.maximum(head, neck)
             room = shape > -1.5  # the knob and a little wall around its socket
-            # It must lie on these two pieces only, clear of the frame and of other knobs, with
+            # It must lie on these two pieces only, clear of the frame, summits and other knobs, with
             # the head wholly in piece j and the root of the neck in piece i
             if (room & (~inner | taken | ((labels != i) & (labels != j)))).any():
                 continue
@@ -461,7 +464,7 @@ def main():
         labels, cols = territories(z, at)
         for (i, j), (r, c) in sorted(cols.items()):
             print(f"Col between {names[i]} and {names[j]}: {z[r, c]:.0f} m", file=sys.stderr)
-        fields = pieces(labels, cols, names, x, y, args.cell_mm, args.gap_mm, args.knob_mm)
+        fields = pieces(labels, cols, names, x, y, args.cell_mm, args.gap_mm, args.knob_mm, at)
 
     print(f"1:{args.scale:,.0f}, ground {z.min():.0f} to {z.max():.0f} m, {lidar:.0%} from LiDAR "
           f"({ground_cell:.1f} m mesh), whole model {(nx - 1) * args.cell_mm:.0f} x "
