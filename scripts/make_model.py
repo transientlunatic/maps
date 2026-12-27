@@ -84,6 +84,7 @@ FRAMES = {
 # Sets cut as slices of a single crest, the hills being listed in order along it. Their summits are
 # too close, and too slight on a 30 m elevation model, to each gather their own slopes.
 RIDGES = {"cuillin"}
+KNOB_HEIGHT = 2.5  # mm, of the jigsaw knobs hidden in the base
 # A cell's neighbours: row and column steps, and how far away they are
 AROUND = [(r, c, math.hypot(r, c)) for r in (-1, 0, 1) for c in (-1, 0, 1) if r or c]
 
@@ -318,12 +319,13 @@ def despeckle(field):
     return np.where((field > 0) & (out.ReadAsArray() == 0), -field, field)
 
 
-def pieces(labels, cols, names, x, y, cell, gap, knob, summits=()):
-    """For each summit, a field over the model (mm) that is positive inside its piece.
+def pieces(labels, cols, names, x, y, cell, gap, knob, top):
+    """For each summit: a field over the model (mm) positive inside its piece, a field for the
+    knobs that stick out from under it (or None), and the depths of the pockets cut up into it.
 
-    It is the distance to the edge of the summit's territory, with a knob added at each col
-    on one side and taken from the other. No knob or socket comes within a knob's radius of
-    any of the `summits` (row, column), so that no top is cut into.
+    The field is the distance to the edge of the summit's territory. At each col a knob reaches
+    from one piece into a pocket under the other, so only the territories show from above. A knob
+    is a slab KNOB_HEIGHT thick, overlapping its own piece a little, and goes only where the ground `top` leaves a roof over its pocket.
     """
     fields = []
     for i in range(len(names)):
@@ -331,9 +333,8 @@ def pieces(labels, cols, names, x, y, cell, gap, knob, summits=()):
         f = np.where(inside, distance_to(~inside) - 0.5, 0.5 - distance_to(inside)) * cell
         fields.append(smooth(f.astype(np.float64)))
 
-    taken = np.zeros(labels.shape, bool)  # ground that knobs and sockets must keep off
-    for r, c in summits:
-        taken |= np.hypot(x - x[r, c], y - y[r, c]) < knob
+    taken = np.zeros(labels.shape, bool)  # ground under other knobs and pockets
+    low = top < KNOB_HEIGHT + 0.3 + 1  # no room for a pocket and a millimetre over it
     edge = 2 * gap + 1
     inner = (x >= edge) & (x <= x.max() - edge) & (y >= edge) & (y <= y.max() - edge)
     knobs = []
@@ -356,20 +357,24 @@ def pieces(labels, cols, names, x, y, cell, gap, knob, summits=()):
             neck = np.minimum.reduce([0.55 * knob - np.abs(v), 1.1 * knob - u, u + knob])
             shape = np.maximum(head, neck)
             room = shape > -1.5  # the knob and a little wall around its socket
-            # It must lie on these two pieces only, clear of the frame, summits and other knobs, with
-            # the head wholly in piece j and the root of the neck in piece i
-            if (room & (~inner | taken | ((labels != i) & (labels != j)))).any():
+            # It must lie on these two pieces only, under high enough ground and clear of the frame and
+            # other knobs, with the head wholly in piece j and the root of the neck in piece i
+            if (room & (~inner | taken | low | ((labels != i) & (labels != j)))).any():
                 continue
             if (labels[(head > 0) & (u > 1.1 * knob)] != j).any() or (labels[(neck > 0) & (u < -0.5 * knob)] != i).any():
                 continue
             taken |= room
-            knobs.append((i, shape))
+            knobs.append((i, j, shape))
             break
         else:
             print(f"  no room for a knob between pieces {i + 1} and {j + 1}", file=sys.stderr)
-    for i, shape in knobs:
-        fields = [np.maximum(f, shape) if k == i else np.minimum(f, -shape) for k, f in enumerate(fields)]
-    return [despeckle(f - gap / 2) for f in fields]
+    bodies = [f - gap / 2 for f in fields]
+    tabs, pockets = [None] * len(names), [np.zeros_like(x) for _ in names]
+    for i, j, shape in knobs:
+        tab = np.minimum(shape - gap / 2, 0.6 - bodies[i])  # 0.6 mm into its piece, to fuse with it
+        tabs[i] = tab if tabs[i] is None else np.maximum(tabs[i], tab)
+        pockets[j] = np.where(shape > -0.1, KNOB_HEIGHT + 0.3, pockets[j])  # 0.3 mm over the knob
+    return [despeckle(f) for f in bodies], tabs, pockets
 
 
 def solid(x, y, top, field, bottom=None):
@@ -548,17 +553,20 @@ def model_grid(hills, args):
     z, lidar = elevation(bounds, (ny, nx), args.dem)
     z = z[::-1].astype(np.float64)  # south row first
     x, y = np.meshgrid(np.arange(nx) * args.cell_mm, np.arange(ny) * args.cell_mm)
+    datum = 0 if args.set is not None else z.min()
+    top = args.base_mm + np.maximum(z - datum, 0) * 1000 / args.scale * args.exaggeration
 
     if len(hills) == 1:
         fields = [np.minimum.reduce([x, y, x.max() - x, y.max() - y])]  # the whole frame
+        tabs, pockets = [None], [np.zeros_like(top)]
     else:
         at = [tuple(((s - origin) / ground_cell).round().astype(int)[::-1]) for s in summits]
         labels, cols = (slices if args.set in RIDGES else territories)(z, at)
         for (i, j), (r, c) in sorted(cols.items()):
             print(f"Col between {names[i]} and {names[j]}: {z[r, c]:.0f} m", file=sys.stderr)
-        fields = pieces(labels, cols, names, x, y, args.cell_mm, args.gap_mm, args.knob_mm, at)
-    return {"names": names, "z": z, "x": x, "y": y, "origin": origin, "ground_cell": ground_cell,
-            "lidar": lidar, "fields": fields}
+        fields, tabs, pockets = pieces(labels, cols, names, x, y, args.cell_mm, args.gap_mm, args.knob_mm, top)
+    return {"names": names, "z": z, "x": x, "y": y, "top": top, "origin": origin, "ground_cell": ground_cell,
+            "lidar": lidar, "fields": fields, "tabs": tabs, "pockets": pockets}
 
 
 def main():
@@ -590,25 +598,27 @@ def main():
         ap.error("name some hills, or a set")
     hills = [find_hill(h) for h in args.hills]
     grid = model_grid(hills, args)
-    names, z, x, y = grid["names"], grid["z"], grid["x"], grid["y"]
-    origin, ground_cell, lidar, fields = grid["origin"], grid["ground_cell"], grid["lidar"], grid["fields"]
+    names, z, x, y, top = grid["names"], grid["z"], grid["x"], grid["y"], grid["top"]
+    ground_cell, lidar, fields = grid["ground_cell"], grid["lidar"], grid["fields"]
+    tabs, pockets = grid["tabs"], grid["pockets"]
     nx, ny = z.shape[::-1]
-    datum = 0 if args.set is not None else z.min()
-    top = args.base_mm + np.maximum(z - datum, 0) * 1000 / args.scale * args.exaggeration
 
     print(f"1:{args.scale:,.0f}, ground {z.min():.0f} to {z.max():.0f} m, {lidar:.0%} from LiDAR "
           f"({ground_cell:.1f} m mesh), whole model {(nx - 1) * args.cell_mm:.0f} x "
           f"{(ny - 1) * args.cell_mm:.0f} x {top.max():.1f} mm", file=sys.stderr)
     os.makedirs(args.out_dir, exist_ok=True)
-    for name, field in zip(names, fields):
-        text = None
+    for name, field, tab, pocket in zip(names, fields, tabs, pockets):
+        base = pocket
         if args.set is not None:
             metres = next(float(h["Metres"]) for h, n in zip(hills, names) if n == name)
             short = name.split(" - ")[-1]
             lines = textwrap.wrap(short, max(12, (len(short) + 1) // 2 + 2), break_long_words=False)
-            text = engraving([*lines, f"{metres:.0f} m"], field, args.cell_mm)
-            text = text * STANDARD["engrave_mm"]
-        tris = solid(x, y, top, field, text)
+            clear = np.where(pocket > 0, -1, field)  # keep the name off the pockets
+            text = engraving([*lines, f"{metres:.0f} m"], clear, args.cell_mm)
+            base = np.maximum(pocket, text * STANDARD["engrave_mm"])
+        tris = solid(x, y, top, field, base)
+        if tab is not None:  # a second closed shell, which the slicer merges with the first
+            tris = np.concatenate([tris, solid(x, y, np.full_like(top, KNOB_HEIGHT), tab)])
         out = os.path.join(args.out_dir, slugify(name) + ".stl")
         write_stl(out, tris)
         size = np.ptp(tris.reshape(-1, 3), axis=0)
