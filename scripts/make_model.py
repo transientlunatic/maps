@@ -69,7 +69,7 @@ SETS = {
 # Sets framed wider than the standard: km beyond the outermost summits to the west, south, east
 # and north, where a hill would otherwise be cut off before it reaches its glen or loch.
 FRAMES = {
-    "ben-lomond": (3.5, 4.5, 1.5, 1.5),  # down to Loch Lomond and Rowardennan
+    "ben-lomond": (3.5, 4.5, 3.5, 1.5),  # down to Loch Lomond, and out past the eastern corries
     "ben-nevis": (4, 2.5, 1, 1),
     "nevis-range": (4, 2.5, 1, 1),
 }
