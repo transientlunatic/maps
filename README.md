@@ -392,12 +392,12 @@ straight. Every set shares one standard, so sets look alike and stand together:
 |---|---|
 | Scale | 1:50,000 (2 cm to a kilometre) |
 | Vertical | 1.5 times, measured from sea level with 2 mm beneath |
-| Frame | 1 km beyond the outermost summits |
+| Frame | 1 km beyond the outermost summits, wider where a hill needs it (the Nevis sets take in Glen Nevis) |
 | Joins | 0.3 mm gap, 3 mm radius knobs |
 | Underside | name and height, cut 0.6 mm deep |
 
 The Mamores (`mamores`) are ten pieces making 256 x 92 mm. `nevis-range` is eight pieces making
-240 x 92 mm (Ben Nevis to the Grey Corries), `ben-nevis` is its four western hills alone, and
+300 x 122 mm (Ben Nevis to the Grey Corries), `ben-nevis` is its four western hills alone, and
 `buachaille-etive-mor` is a pair; add more to `SETS` in `scripts/make_model.py`, or name the hills with `--set`. A knob is only
 placed where it fits, so some short joins are plain. Elevation is Copernicus GLO-30 throughout.
 

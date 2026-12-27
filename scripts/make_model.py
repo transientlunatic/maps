@@ -65,6 +65,12 @@ SETS = {
                 "An Gearanach", "Na Gruagaichean", "Binnein Mor", "Binnein Beag", "Sgurr Eilde Mor"],
     "buachaille-etive-mor": ["Buachaille Etive Mor - Stob Dearg", "Buachaille Etive Mor - Stob na Broige"],
 }
+# Sets framed wider than the standard: km beyond the outermost summits to the west, south, east
+# and north. Ben Nevis needs its whole fall to Glen Nevis, west and south of the summit.
+FRAMES = {
+    "ben-nevis": (4, 2.5, 1, 1),
+    "nevis-range": (4, 2.5, 1, 1),
+}
 # A cell's neighbours: row and column steps, and how far away they are
 AROUND = [(r, c, math.hypot(r, c)) for r in (-1, 0, 1) for c in (-1, 0, 1) if r or c]
 
@@ -428,9 +434,10 @@ def main():
     names = [re.sub(r"\s*\[.*\]\s*$", "", h["Name"].strip()) for h in hills]
     summits = np.array([(float(h["Xcoord"]), float(h["Ycoord"])) for h in hills])
     ground_cell = args.cell_mm * args.scale / 1000  # m
-    margin = args.margin_km * 1000
-    origin = summits.min(0) - margin
-    nx, ny = (np.ceil((np.ptp(summits, axis=0) + 2 * margin) / ground_cell).astype(int) + 1).tolist()
+    frame = FRAMES.get(args.set, (args.margin_km,) * 4)
+    west_south, east_north = np.array(frame[:2]) * 1000, np.array(frame[2:]) * 1000
+    origin = summits.min(0) - west_south
+    nx, ny = (np.ceil((summits.max(0) + east_north - origin) / ground_cell).astype(int) + 1).tolist()
     if nx * ny > 4e6:
         sys.exit(f"That is a mesh of {nx} by {ny}: are these hills neighbours? (or use a larger --cell-mm)")
 
