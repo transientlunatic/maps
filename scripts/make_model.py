@@ -26,6 +26,7 @@ Needs numpy and the GDAL Python bindings (and Pillow for --set).
 """
 import argparse
 import csv
+import heapq
 import math
 import os
 import re
@@ -58,6 +59,9 @@ STANDARD = {
 }
 NEVIS = ["Ben Nevis", "Carn Mor Dearg", "Aonach Mor", "Aonach Beag"]
 SETS = {
+    # The Black Cuillin, in order along the ridge from the south. By DoBIH number, as is Bla Bheinn
+    "cuillin": ["#1258", "#1250", "#1239", "#1248", "#1240", "#1245", "#1243", "#1259", "#1247", "#1254", "#1246"],
+    "bla-bheinn": ["#1255"],  # off the ridge, so a block of its own
     "an-teallach": ["An Teallach - Bidein a' Ghlas Thuill", "An Teallach - Sgurr Fiona"],
     "ben-lomond": ["Ben Lomond"],  # on its own, so a single block
     "ben-nevis": NEVIS,
@@ -70,11 +74,16 @@ SETS = {
 # Sets framed wider than the standard: km beyond the outermost summits to the west, south, east
 # and north, where a hill would otherwise be cut off before it reaches its glen or loch.
 FRAMES = {
+    "cuillin": (2.5, 2, 2, 1.5),  # out to the floors of the corries
+    "bla-bheinn": (2, 2, 2, 2),
     "an-teallach": (2.5, 2.2, 2.2, 2.2),  # the whole massif: its two Munros are under 1 km apart
     "ben-lomond": (3.5, 4.5, 3.5, 1.5),  # down to Loch Lomond, and out past the eastern corries
     "ben-nevis": (4, 2.5, 1, 1),
     "nevis-range": (4, 2.5, 1, 1),
 }
+# Sets cut as slices of a single crest, the hills being listed in order along it. Their summits are
+# too close, and too slight on a 30 m elevation model, to each gather their own slopes.
+RIDGES = {"cuillin"}
 # A cell's neighbours: row and column steps, and how far away they are
 AROUND = [(r, c, math.hypot(r, c)) for r in (-1, 0, 1) for c in (-1, 0, 1) if r or c]
 
@@ -188,6 +197,57 @@ def elevation(bounds, shape, source):
     return z, 1 - gaps.mean()
 
 
+def crest(z, a, b):
+    """The cells of the line from a to b (row, column) that stays highest."""
+    pad = 60
+    r0, c0 = max(min(a[0], b[0]) - pad, 0), max(min(a[1], b[1]) - pad, 0)
+    part = z[r0:max(a[0], b[0]) + pad, c0:max(a[1], b[1]) + pad]
+    ny, nx = part.shape
+    # Each step costs more the further it is below the tops, so the cheapest way follows the ridge
+    cost = np.exp((part.max() - part) / 40).ravel().tolist()
+    start, end = (a[0] - r0) * nx + a[1] - c0, (b[0] - r0) * nx + b[1] - c0
+    best, back, queue = {start: 0.0}, {}, [(0.0, start)]
+    while queue:
+        total, u = heapq.heappop(queue)
+        if u == end:
+            break
+        if total > best[u]:
+            continue
+        r, c = divmod(u, nx)
+        for dr, dc, run in AROUND:
+            if 0 <= r + dr < ny and 0 <= c + dc < nx:
+                v = (r + dr) * nx + c + dc
+                t = total + run * cost[v]
+                if t < best.get(v, math.inf):
+                    best[v], back[v] = t, u
+                    heapq.heappush(queue, (t, v))
+    path = [end]
+    while path[-1] != start:
+        path.append(back[path[-1]])
+    return [(u // nx + r0, u % nx + c0) for u in reversed(path)]
+
+
+def slices(z, summits):
+    """territories() for summits along one crest: each gets the ground nearest its length of it.
+
+    The crest between two neighbours is divided at its lowest point, though no nearer to either
+    than a third of the way, so that every summit keeps a length of ridge. Only neighbours are
+    given a col, and so a knob.
+    """
+    crests = [np.zeros(z.shape, bool) for _ in summits]
+    for i, at in enumerate(summits):
+        crests[i][at] = True
+    cols = {}
+    for i, (a, b) in enumerate(zip(summits, summits[1:])):
+        path = crest(z, a, b)
+        third = len(path) // 3
+        col = min(range(third, len(path) - third), key=lambda k: z[path[k]])
+        for k, at in enumerate(path):
+            crests[i if k < col else i + 1][at] = True
+        cols[i, i + 1] = path[col]
+    return np.argmin([distance_to(c) for c in crests], axis=0), cols
+
+
 def territories(z, summits):
     """Share the grid between the summits (given as (row, column)) along the lie of the land.
 
@@ -248,6 +308,16 @@ def smooth(f, radius=3):
     return f
 
 
+def despeckle(field):
+    """The field with any crumb that would print loose beside its piece cut away."""
+    driver = gdal.GetDriverByName("MEM")
+    src = driver.Create("", field.shape[1], field.shape[0], 1, gdal.GDT_Byte)
+    src.GetRasterBand(1).WriteArray((field > 0).astype(np.uint8))
+    out = driver.Create("", field.shape[1], field.shape[0], 1, gdal.GDT_Byte)
+    gdal.SieveFilter(src.GetRasterBand(1), None, out.GetRasterBand(1), 50, 4)
+    return np.where((field > 0) & (out.ReadAsArray() == 0), -field, field)
+
+
 def pieces(labels, cols, names, x, y, cell, gap, knob, summits=()):
     """For each summit, a field over the model (mm) that is positive inside its piece.
 
@@ -299,7 +369,7 @@ def pieces(labels, cols, names, x, y, cell, gap, knob, summits=()):
             print(f"  no room for a knob between pieces {i + 1} and {j + 1}", file=sys.stderr)
     for i, shape in knobs:
         fields = [np.maximum(f, shape) if k == i else np.minimum(f, -shape) for k, f in enumerate(fields)]
-    return [f - gap / 2 for f in fields]
+    return [despeckle(f - gap / 2) for f in fields]
 
 
 def solid(x, y, top, field, bottom=None):
@@ -375,9 +445,10 @@ def slugify(name):
 def engraving(lines, field, cell):
     """How deep (0 to 1) to cut under each vertex to write the lines in the middle of a piece.
 
-    The text is mirrored, to be read from below with north at the top.
+    The text is mirrored, to be read from below with north at the top. A piece too narrow for that
+    has it written wherever its whole length fits, at whatever slant that takes.
     """
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageFont
 
     fine = 4  # drawing pixels to a mesh cell
     # The point furthest from any edge, the frame's included
@@ -398,14 +469,56 @@ def engraving(lines, field, cell):
     widest = max(font(size).getlength(t) for t in lines)
     size = int(size * min(1, room / widest))
     if size * cell / fine < 3.5:  # smaller is too fine for a 0.4 mm nozzle
+        words = [*" ".join(lines[:-1]).split(), lines[-1]]  # a word to a line, the height still last
+        flat = Image.fromarray(field.astype(np.float32))
+        for turn in (0, 90, -15, 15, -30, 30, -45, 45, -60, 60, -75, 75):  # degrees
+            turned = np.asarray(flat.rotate(turn, Image.Resampling.BILINEAR, expand=True, fillcolor=-1))
+            for wrapped in (lines, words):
+                depth = squeeze(wrapped, turned, cell, font, fine)
+                if depth is None:
+                    continue
+                back = np.asarray(Image.fromarray(depth.astype(np.float32)).rotate(-turn, Image.Resampling.BILINEAR,
+                                                                                   expand=True))
+                i, j = (back.shape[0] - ny) // 2, (back.shape[1] - nx) // 2  # back to the frame
+                return np.where(field > 0.5, back[i:i + ny, j:j + nx], 0)
         print(f"  no room to write {lines[0]} legibly", file=sys.stderr)
         return np.zeros(field.shape)
-    img = Image.new("L", (field.shape[1] * fine, field.shape[0] * fine), 0)
+    return stamp(drawn(lines, font(size), field.shape, fine), field, (r, c), fine)
+
+
+def drawn(lines, font, shape, fine):
+    """The lines as an image cropped to the ink, mirrored for the underside."""
+    from PIL import Image, ImageDraw
+
+    img = Image.new("L", (shape[1] * fine, shape[0] * fine), 0)
     ImageDraw.Draw(img).multiline_text((img.width / 2, img.height / 2), "\n".join(lines), fill=255,
-                                       font=font(size), anchor="mm", align="center")
-    box = img.getbbox()
-    text = img.crop(box).transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-    img = Image.new("L", img.size, 0)  # south row first from here, so turn the text over
+                                       font=font, anchor="mm", align="center")
+    return img.crop(img.getbbox()).transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+
+
+def squeeze(lines, field, cell, font, fine):
+    """engraving() for a narrow piece: the largest legible letters whose whole box lies on it."""
+    free = np.pad((field > 0.8).cumsum(0).cumsum(1), ((1, 0), (1, 0)))  # of cells 0.8 mm inside
+    for mm in (5, 4.5, 4, 3.5):
+        text = drawn(lines, font(round(mm / cell * fine)), field.shape, fine)
+        h, w = text.height // fine + 1, text.width // fine + 1
+        if h >= field.shape[0] or w >= field.shape[1]:
+            continue
+        boxes = free[h:, w:] - free[:-h, w:] - free[h:, :-w] + free[:-h, :-w] == h * w
+        if not boxes.any():
+            continue
+        rows, columns = np.nonzero(boxes)
+        rows, columns = rows + h // 2, columns + w // 2
+        best = field[rows, columns].argmax()
+        return stamp(text, field, (rows[best], columns[best]), fine)
+
+
+def stamp(text, field, centre, fine):
+    """The depths for the drawn text centred on the cell `centre`."""
+    from PIL import Image
+
+    r, c = centre
+    img = Image.new("L", (field.shape[1] * fine, field.shape[0] * fine), 0)  # south row first from here
     img.paste(text.transpose(Image.Transpose.FLIP_TOP_BOTTOM),
               (int(c * fine - text.width / 2), int(r * fine - text.height / 2)))
     small = img.resize((field.shape[1], field.shape[0]), Image.Resampling.BOX)
@@ -415,7 +528,7 @@ def engraving(lines, field, cell):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("hills", nargs="*", help="names as in sources/dobih.csv, or parts of them")
-    ap.add_argument("--scale", type=float, default=40000, help="1 to this (default 40000: 2.5 cm a km)")
+    ap.add_argument("--scale", type=float, help="1 to this (default 40000, or 50000 for a set)")
     ap.add_argument("--margin-km", type=float, default=1, help="ground beyond the summits (default 1)")
     ap.add_argument("--exaggeration", type=float, default=1, help="vertical exaggeration (default 1, true shape)")
     ap.add_argument("--base-mm", type=float, default=4, help="thickness under the lowest ground (default 4)")
@@ -430,11 +543,13 @@ def main():
     args = ap.parse_args()
     os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
 
+    scale = args.scale
     if args.set is not None:
         vars(args).update({k: v for k, v in STANDARD.items() if k != "engrave_mm"})
         args.hills = SETS.get(args.set, args.hills)
         if args.set:
             args.out_dir = os.path.join(args.out_dir, args.set)
+    args.scale = scale or (STANDARD["scale"] if args.set is not None else 40000)  # one given wins
     if not args.hills:
         ap.error("name some hills, or a set")
     hills = [find_hill(h) for h in args.hills]
@@ -461,7 +576,7 @@ def main():
         fields = [np.minimum.reduce([x, y, x.max() - x, y.max() - y])]  # the whole frame
     else:
         at = [tuple(((s - origin) / ground_cell).round().astype(int)[::-1]) for s in summits]
-        labels, cols = territories(z, at)
+        labels, cols = (slices if args.set in RIDGES else territories)(z, at)
         for (i, j), (r, c) in sorted(cols.items()):
             print(f"Col between {names[i]} and {names[j]}: {z[r, c]:.0f} m", file=sys.stderr)
         fields = pieces(labels, cols, names, x, y, args.cell_mm, args.gap_mm, args.knob_mm, at)
