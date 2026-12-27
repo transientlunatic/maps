@@ -2,7 +2,7 @@
 """Make 3D-printable models (binary STL, in millimetres) of the ground around one or more hills.
 
 Usage:
-    python3 scripts/make_model.py HILL [HILL ...] [--scale 20000] [--margin-km 1]
+    python3 scripts/make_model.py HILL [HILL ...] [--scale 40000] [--margin-km 1]
         [--exaggeration 1] [--base-mm 4] [--cell-mm 0.4] [--dem auto|copernicus] [--out-dir DIR]
 
 Hills are looked up by name in sources/dobih.csv; where several names match, the highest is
@@ -301,14 +301,14 @@ def slugify(name):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("hills", nargs="+", help="names as in sources/dobih.csv, or parts of them")
-    ap.add_argument("--scale", type=float, default=20000, help="1 to this (default 20000: 5 cm a km)")
+    ap.add_argument("--scale", type=float, default=40000, help="1 to this (default 40000: 2.5 cm a km)")
     ap.add_argument("--margin-km", type=float, default=1, help="ground beyond the summits (default 1)")
     ap.add_argument("--exaggeration", type=float, default=1, help="vertical exaggeration (default 1, true shape)")
     ap.add_argument("--base-mm", type=float, default=4, help="thickness under the lowest ground (default 4)")
     ap.add_argument("--cell-mm", type=float, default=0.4,
                     help="spacing of the mesh (default 0.4, a printer nozzle; 0.25 suits resin)")
     ap.add_argument("--gap-mm", type=float, default=0.3, help="clearance between pieces (default 0.3)")
-    ap.add_argument("--knob-mm", type=float, default=6, help="radius of the jigsaw knobs (default 6)")
+    ap.add_argument("--knob-mm", type=float, default=4, help="radius of the jigsaw knobs (default 4)")
     ap.add_argument("--dem", choices=("auto", "copernicus"), default="auto")
     ap.add_argument("--out-dir", default=os.path.join(ROOT, "data", "models"))
     args = ap.parse_args()

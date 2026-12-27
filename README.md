@@ -368,12 +368,12 @@ two jigsaw pieces, one for each Munro. Name other hills as in the hill database:
 ```sh
 make model HILLS='"Schiehallion"'
 make model HILLS='"Buachaille Etive Mor - Stob Dearg" "Buachaille Etive Mor - Stob na Broige"' \
-           MODEL_ARGS='--scale 25000 --exaggeration 1.5'
+           MODEL_ARGS='--scale 20000 --exaggeration 1.5'
 ```
 
 One hill makes one solid. Several are cut apart along the lie of the land, so each piece is one
 summit's own slopes, meeting its neighbours in the valleys and at the cols, with a knob and socket at
-each col. They share a scale and datum. The default is 1:20,000 with true vertical scale
+each col. They share a scale and datum. The default is 1:40,000 (2.5 cm to a kilometre) with true vertical scale
 and 1 km of ground beyond the summits.
 
 The elevation is the [Scottish Remote Sensing Portal](https://remotesensingdata.gov.scot/) LiDAR
