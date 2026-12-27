@@ -399,7 +399,8 @@ straight. Every set shares one standard, so sets look alike and stand together:
 The Mamores (`mamores`) are ten pieces making 256 x 92 mm. `nevis-range` is eight pieces making
 300 x 122 mm (Ben Nevis to the Grey Corries), `ben-nevis` is its four western hills alone, and
 `buachaille-etive-mor` is a pair,
-`ben-lomond` is a single 140 x 120 mm block down to the loch; add more to `SETS` in `scripts/make_model.py`, or name the hills with `--set`. A knob is only
+`ben-lomond` is a single 140 x 120 mm block down to the loch,
+`an-teallach` is a pair making 104 x 102 mm; add more to `SETS` in `scripts/make_model.py`, or name the hills with `--set`. A knob is only
 placed where it fits, so some short joins are plain. Elevation is Copernicus GLO-30 throughout.
 
 <img src="docs/samples/model-set.jpg" width="800" alt="The Mamores as a ten-piece jigsaw">

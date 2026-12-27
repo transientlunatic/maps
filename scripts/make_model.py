@@ -58,6 +58,7 @@ STANDARD = {
 }
 NEVIS = ["Ben Nevis", "Carn Mor Dearg", "Aonach Mor", "Aonach Beag"]
 SETS = {
+    "an-teallach": ["An Teallach - Bidein a' Ghlas Thuill", "An Teallach - Sgurr Fiona"],
     "ben-lomond": ["Ben Lomond"],  # on its own, so a single block
     "ben-nevis": NEVIS,
     # with the Grey Corries to the east; their Stob Ban shares its name with one in the Mamores
@@ -69,6 +70,7 @@ SETS = {
 # Sets framed wider than the standard: km beyond the outermost summits to the west, south, east
 # and north, where a hill would otherwise be cut off before it reaches its glen or loch.
 FRAMES = {
+    "an-teallach": (2.5, 2.2, 2.2, 2.2),  # the whole massif: its two Munros are under 1 km apart
     "ben-lomond": (3.5, 4.5, 3.5, 1.5),  # down to Loch Lomond, and out past the eastern corries
     "ben-nevis": (4, 2.5, 1, 1),
     "nevis-range": (4, 2.5, 1, 1),
