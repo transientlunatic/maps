@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Box labels</title>
+<style>
+/*FONTS*/
+/* Colours and type from the Kentigern design system, as on the Furths and Mournes maps.
+   All sizes inside a label are in millimetres. */
+:root { --surface: #f4f2f0; --ink: #2c1e10; --ink-muted: #6b665f; --secondary: #962c26; --ocean: #145b70;
+  --sans: 'Lato', sans-serif; --serif: 'EB Garamond', Georgia, serif; --mono: 'Source Code Pro', monospace; }
+@page { size: A4; margin: 0; }
+html, body { margin: 0; padding: 0; background: white; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+svg { display: block; fill: var(--ink); }
+.sheet { width: 210mm; height: 296.8mm; break-after: page; overflow: hidden; }
+.name { font-family: var(--serif); font-style: italic; }
+.text { font-family: var(--sans); font-weight: 400; }
+.mono { font-family: var(--mono); }
+.halo { paint-order: stroke; stroke: rgba(255,255,255,0.85); stroke-width: 0.6px; stroke-linejoin: round; }
+.feature { font-family: var(--serif); font-style: italic; font-size: 2.5px; fill: var(--ocean); }
+.feature.glen { fill: #4a3a2a; font-size: 3px; letter-spacing: 0.3px; }
+.card { font-family: var(--sans); font-size: 1.78px; }
+</style>
+</head>
+<body>
+<script>/*D3*/</script>
+<script>
+Promise.all([...document.fonts].map((f) => f.load())).then(function draw() {
+const data = /*DATA*/null;
+const S = data.size, MAP = S - data.panel;
+const R = 6378137;
+const merc = ([lon, lat]) => [R * lon * Math.PI / 180, R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
+const line = d3.line();
+const metres = d3.format(',d');
+
+function projector(hill) {
+  const [x0, y0, x1, y1] = hill.extent;
+  return (p) => { const [x, y] = merc(p); return [(x - x0) / (x1 - x0) * S, (y1 - y) / (y1 - y0) * MAP]; };
+}
+
+// Boxes already written on, so that names do not cover each other
+const inside = (b) => b.x > 0.8 && b.y > 0.8 && b.x + b.width < S - 0.8 && b.y + b.height < MAP - 0.8;
+const clash = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+function bounds(node) {  // the node's box in the label, allowing for its rotation
+  const b = node.getBBox(), m = node.transform.baseVal.consolidate()?.matrix;
+  if (!m) return b;
+  const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]]
+    .map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
+  const [x0, x1] = d3.extent(pts, (p) => p[0]), [y0, y1] = d3.extent(pts, (p) => p[1]);
+  return {x: x0, y: y0, width: x1 - x0, height: y1 - y0};
+}
+function fits(node, taken) {
+  const b = bounds(node);
+  if (!inside(b) || taken.some((t) => clash(b, t))) return false;
+  taken.push(b);
+  return true;
+}
+
+// Where a feature's name may go in this frame: points on it, best first, each with an angle
+function places(feature, project) {
+  const g = feature.geometry, lines = [];
+  const walk = (geom) => {
+    if (geom.type === 'Point') lines.push([geom.coordinates]);
+    else if (geom.type === 'LineString') lines.push(geom.coordinates);
+    else if (geom.type === 'MultiLineString') geom.coordinates.forEach((l) => lines.push(l));
+    else if (geom.type === 'Polygon') lines.push(geom.coordinates[0]);
+    else if (geom.type === 'MultiPolygon') geom.coordinates.forEach((p) => lines.push(p[0]));
+    else (geom.geometries || []).forEach(walk);
+  };
+  walk(g);
+  const seen = (p) => p[0] > 2 && p[0] < S - 2 && p[1] > 2 && p[1] < MAP - 2;
+  if (g.type.includes('Polygon')) {
+    const pts = lines.flat().map(project).filter(seen);
+    return pts.length ? [[d3.mean(pts, (p) => p[0]), d3.mean(pts, (p) => p[1]), 0]] : [];
+  }
+  // Every half millimetre along the lines, keeping what shows
+  const dense = [];
+  for (const l of lines) {
+    const q = l.map(project);
+    if (q.length === 1) { if (seen(q[0])) dense.push([...q[0], 0]); continue; }
+    for (let i = 1; i < q.length; i++) {
+      const dx = q[i][0] - q[i - 1][0], dy = q[i][1] - q[i - 1][1], n = Math.ceil(Math.hypot(dx, dy) / 0.5);
+      for (let k = 0; k < n; k++) {
+        const p = [q[i - 1][0] + dx * k / n, q[i - 1][1] + dy * k / n];
+        if (seen(p)) dense.push(p);
+      }
+    }
+  }
+  return [0.5, 0.35, 0.65, 0.2, 0.8].map((f) => {
+    const i = Math.floor(f * dense.length);
+    if (!dense[i]) return null;
+    const a = dense[Math.max(0, i - 8)], b = dense[Math.min(dense.length - 1, i + 8)];
+    let angle = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+    if (angle > 90) angle -= 180;
+    if (angle < -90) angle += 180;
+    return [dense[i][0], dense[i][1], angle];
+  }).filter(Boolean);
+}
+
+function label(svg, hill) {
+  const project = projector(hill);
+  const id = `clip${hill.number}`;
+  svg.append('clipPath').attr('id', id).append('rect').attr('width', S).attr('height', MAP);
+  const map = svg.append('g').attr('clip-path', `url(#${id})`);
+  map.append('image').attr('href', hill.image).attr('width', S).attr('height', MAP).attr('preserveAspectRatio', 'none');
+  const ink = map.append('g').attr('fill', 'none').attr('stroke', 'rgb(110,80,55)');
+  ink.selectAll('path').data(hill.contours).join('path')
+    .attr('d', ([, pts]) => line(pts.map(([x, y]) => [x * S, y * MAP])))
+    .attr('stroke-width', ([index]) => index ? 0.18 : 0.09).attr('stroke-opacity', ([index]) => index ? 0.55 : 0.34);
+  for (const f of data.features.filter((f) => f.kind === 'river' || f.kind === 'stream')) {
+    const parts = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : (f.geometry.coordinates || []);
+    for (const part of parts) {
+      map.append('path').attr('d', line(part.map(project))).attr('fill', 'none').attr('stroke', '#5f9fba')
+        .attr('stroke-width', f.kind === 'river' ? 0.45 : 0.22);
+    }
+  }
+  // The ground outside this hill's piece is paled, and the piece is outlined
+  const piece = hill.outline.map((r) => line(r.map(project)) + 'Z').join('');
+  map.append('path').attr('d', `M0,0H${S}V${MAP}H0Z${piece}`).attr('fill', '#f4f2f0').attr('fill-opacity', 0.38).attr('fill-rule', 'evenodd');
+  map.append('path').attr('d', piece).attr('fill', 'none').attr('stroke', 'white').attr('stroke-width', 1).attr('stroke-opacity', 0.8);
+  map.append('path').attr('d', piece).attr('fill', 'none').attr('stroke', 'var(--ink)').attr('stroke-width', 0.4).attr('stroke-linejoin', 'round');
+
+  const taken = [];
+  // Summits: this one first and larger, then the others of the set
+  const summits = [hill, ...data.hills.filter((h) => h !== hill)];
+  for (const h of summits) {
+    const [x, y] = project([h.lon, h.lat]);
+    if (x < 2 || x > S - 2 || y < 2 || y > MAP - 2) continue;
+    const own = h === hill, r = own ? 1.7 : 0.9;
+    map.append('path').attr('d', `M${x},${y - r}L${x + r},${y + r * 0.75}H${x - r}Z`)
+      .attr('fill', own ? 'var(--secondary)' : 'var(--ink)').attr('stroke', 'white').attr('stroke-width', own ? 0.35 : 0.2);
+    taken.push({x: x - r, y: y - r, width: 2 * r, height: 1.75 * r});
+    if (own) continue;  // its name is in the panel
+    const t = map.append('text').attr('class', 'text halo').style('font-size', '2.3px').text(h.name);
+    const spot = [[x + 1.4, y + 0.8, 'start'], [x - 1.4, y + 0.8, 'end'], [x, y - 1.7, 'middle'], [x, y + 3, 'middle']]
+      .find(([px, py, anchor]) => fits(t.attr('x', px).attr('y', py).attr('text-anchor', anchor).node(), taken));
+    if (!spot) t.remove();
+  }
+  // Natural features, the larger kinds first, as far as there is room
+  const order = {glen: 0, water: 1, river: 2, fall: 3, stream: 4};
+  const length = (f) => JSON.stringify(f.geometry).length;
+  let streams = 0;
+  for (const f of [...data.features].sort((a, b) => order[a.kind] - order[b.kind] || length(b) - length(a))) {
+    if (f.kind === 'stream' && streams >= 5) continue;
+    const t = map.append('text').attr('class', `feature halo ${f.kind}`).attr('text-anchor', 'middle').text(f.name);
+    const ok = places(f, project).some(([x, y, angle]) =>
+      fits(t.attr('transform', `translate(${x},${y}) rotate(${angle})`).attr('dy', -0.6).node(), taken));
+    if (!ok) t.remove();
+    else if (f.kind === 'stream') streams++;
+  }
+
+  // The panel
+  const g = svg.append('g').attr('transform', `translate(0,${MAP})`);
+  g.append('rect').attr('width', S).attr('height', data.panel).attr('fill', 'var(--surface)');
+  g.append('line').attr('x2', S).attr('stroke', 'var(--ink)').attr('stroke-width', 0.35);
+  const name = g.append('text').attr('class', 'name').attr('x', 3).attr('y', 7.4).style('font-size', '6.6px').text(hill.name);
+  const room = S - 6;
+  if (name.node().getComputedTextLength() > room) name.style('font-size', `${6.6 * room / name.node().getComputedTextLength()}px`);
+  g.append('text').attr('class', 'mono').attr('x', 3).attr('y', 11.8).style('font-size', '2.8px')
+    .text(`${metres(hill.m)} m · ${metres(hill.ft)} ft · ${hill.gridref}`);
+  g.append('text').attr('class', 'text').attr('x', 3).attr('y', 15.6).style('font-size', '2.6px')
+    .text(`${data.set} · ${hill.number} of ${data.hills.length}`);
+
+  // The key: the whole set as it goes together, with this piece filled
+  const [fw, fh] = data.frame, kw = Math.min(30, S * 0.34), k = kw / fw;
+  const key = g.append('g').attr('transform', `translate(${S - 3 - kw},8.6)`);
+  key.append('rect').attr('width', kw).attr('height', fh * k).attr('fill', 'white').attr('stroke', 'var(--ink-muted)').attr('stroke-width', 0.15);
+  for (const h of data.hills) {
+    key.append('path').attr('d', h.key.map((r) => line(r.map(([x, y]) => [x * k, (fh - y) * k])) + 'Z').join(''))
+      .attr('fill', h === hill ? 'var(--secondary)' : 'none').attr('stroke', 'var(--ink-muted)').attr('stroke-width', 0.14);
+  }
+
+  // Scale bar (1 km) and short credits; the full ones are on the card
+  const km = 1e6 / data.scale;
+  g.append('path').attr('d', `M3,${data.panel - 4.6}v0.9h${km}v-0.9`).attr('fill', 'none').attr('stroke', 'var(--ink)').attr('stroke-width', 0.2);
+  g.append('text').attr('class', 'mono').attr('x', 3 + km + 1).attr('y', data.panel - 3.6).style('font-size', '1.8px')
+    .text(`1 km · 1:${metres(data.scale)}`);
+  g.append('text').attr('class', 'text').attr('x', 3).attr('y', data.panel - 0.9)
+    .style('font-size', '1.55px').attr('fill', 'var(--ink-muted)')
+    .text('© DLR, Airbus (Copernicus) · DoBIH, CC BY 4.0 · © ESA WorldCover · © OpenStreetMap');
+}
+
+// A4 sheets of labels, with marks in the margins to cut by
+const cols = Math.max(1, Math.floor(200 / S)), rows = Math.max(1, Math.floor(285 / S)), per = cols * rows;
+const left = (210 - cols * S) / 2, top = (297 - rows * S) / 2;
+function sheet() {
+  return d3.select('body').append('div').attr('class', 'sheet').append('svg')
+    .attr('width', '210mm').attr('height', '296.8mm').attr('viewBox', '0 0 210 296.8');
+}
+function marks(svg, xs, ys) {
+  const x0 = xs[0], x1 = xs.at(-1), y0 = ys[0], y1 = ys.at(-1);
+  const d = xs.map((x) => `M${x},${y0 - 6}V${y0 - 1.5}M${x},${y1 + 1.5}V${y1 + 6}`).join('') +
+    ys.map((y) => `M${x0 - 6},${y}H${x0 - 1.5}M${x1 + 1.5},${y}H${x1 + 6}`).join('');
+  svg.append('path').attr('d', d).attr('stroke', 'black').attr('stroke-width', 0.1);
+}
+for (let p = 0; p < data.hills.length; p += per) {
+  const svg = sheet();
+  data.hills.slice(p, p + per).forEach((hill, i) => {
+    const s = svg.append('svg').attr('class', 'label').attr('x', left + (i % cols) * S).attr('y', top + Math.floor(i / cols) * S)
+      .attr('width', S).attr('height', S).attr('viewBox', `0 0 ${S} ${S}`);
+    label(s, hill);
+  });
+  marks(svg, d3.range(cols + 1).map((i) => left + i * S), d3.range(rows + 1).map((i) => top + i * S));
+}
+
+// Cards with the full credits, one for each box (the wording of the models' licences)
+const CREDITS = [
+  'Terrain produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH',
+  '2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations',
+  'in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of',
+  'the Copernicus WorldDEM-30.', '',
+  'Hill names, heights and positions adapted from The Database of British and Irish Hills',
+  '(hills-database.co.uk), licensed under CC BY 4.0 (creativecommons.org/licenses/by/4.0/).', '',
+  'Label map: woodland and water from © ESA WorldCover project 2021 (contains modified Copernicus Sentinel',
+  'data processed by the ESA WorldCover consortium), CC BY 4.0. Names and watercourses © OpenStreetMap',
+  'contributors (openstreetmap.org/copyright), via Overture Maps.'];
+const CW = 95, CH = 40;
+const cards = sheet();
+for (let i = 0; i < data.hills.length; i++) {
+  const g = cards.append('g').attr('transform', `translate(${10 + (i % 2) * CW},${20 + Math.floor(i / 2) * CH})`);
+  g.append('text').attr('class', 'name').attr('x', 4).attr('y', 8).style('font-size', '4.5px').text(`${data.set}: data credits`);
+  CREDITS.forEach((t, j) => g.append('text').attr('class', 'card').attr('x', 4).attr('y', 13 + 2.5 * j).text(t));
+}
+marks(cards, [10, 10 + CW, 10 + 2 * CW], d3.range(Math.ceil(data.hills.length / 2) + 1).map((i) => 20 + i * CH));
+document.body.dataset.ready = 'yes';
+});
+</script>
+</body>
+</html>

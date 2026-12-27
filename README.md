@@ -404,6 +404,17 @@ placed where it fits, so some short joins are plain. Elevation is Copernicus GLO
 
 <img src="docs/samples/model-set.jpg" width="800" alt="The Mamores as a ten-piece jigsaw">
 
+### Box labels
+
+`make labels` (or `make labels LABEL_SET=ben-nevis LABEL_SIZE=95`) makes a square box label for
+each piece of a set: the base map around the hill at 1:75,000, the outline of its jigsaw piece, its
+name, height, grid reference and number in the set, and a key to where the piece goes. The result
+is `data/labels/<set>/labels.pdf` (A4, print at actual size; the last page is cards with the full
+data credits) and a PNG of each label. It needs numpy, Pillow, GDAL and Playwright.
+
+The names of lochs and burns come from `labels/<set>.json`. For a new set, run `make labels` once,
+then `python3 scripts/label_names.py <set>` (needs pyarrow and shapely), then `make labels` again.
+
 ## Editing the styling
 
 Layer styles are stored as `.qml` files in `styling/` so they can be diffed.

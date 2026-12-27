@@ -161,7 +161,9 @@ def block_urls(extent, step, template):
 
 def dem(extent, width, height):
     """Elevation on the frame's grid, read over HTTP (using overviews where zoomed out)."""
-    return warp(block_urls(extent, 1, COPERNICUS), extent, width, height, "cubic", gdal.GDT_Float32)
+    # The files are joined first, so that resampling runs across their edges without a seam
+    mosaic = gdal.BuildVRT("", block_urls(extent, 1, COPERNICUS))
+    return warp(mosaic, extent, width, height, "cubic", gdal.GDT_Float32)
 
 
 def landcover(extent, width, height):
