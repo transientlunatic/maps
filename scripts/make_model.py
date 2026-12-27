@@ -58,6 +58,7 @@ STANDARD = {
 }
 NEVIS = ["Ben Nevis", "Carn Mor Dearg", "Aonach Mor", "Aonach Beag"]
 SETS = {
+    "ben-lomond": ["Ben Lomond"],  # on its own, so a single block
     "ben-nevis": NEVIS,
     # with the Grey Corries to the east; their Stob Ban shares its name with one in the Mamores
     "nevis-range": [*NEVIS, "Sgurr Choinnich Mor", "Stob Coire an Laoigh", "Stob Choire Claurigh", "#314"],
@@ -66,8 +67,9 @@ SETS = {
     "buachaille-etive-mor": ["Buachaille Etive Mor - Stob Dearg", "Buachaille Etive Mor - Stob na Broige"],
 }
 # Sets framed wider than the standard: km beyond the outermost summits to the west, south, east
-# and north. Ben Nevis needs its whole fall to Glen Nevis, west and south of the summit.
+# and north, where a hill would otherwise be cut off before it reaches its glen or loch.
 FRAMES = {
+    "ben-lomond": (3.5, 4.5, 1.5, 1.5),  # down to Loch Lomond and Rowardennan
     "ben-nevis": (4, 2.5, 1, 1),
     "nevis-range": (4, 2.5, 1, 1),
 }
@@ -451,7 +453,7 @@ def main():
     x, y = np.meshgrid(np.arange(nx) * args.cell_mm, np.arange(ny) * args.cell_mm)
 
     if len(hills) == 1:
-        fields = [np.ones_like(top)]
+        fields = [np.minimum.reduce([x, y, x.max() - x, y.max() - y])]  # the whole frame
     else:
         at = [tuple(((s - origin) / ground_cell).round().astype(int)[::-1]) for s in summits]
         labels, cols = territories(z, at)
