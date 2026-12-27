@@ -360,6 +360,56 @@ Database of British and Irish Hills also files under the Mournes, are left out.
 No name is chosen by hand: `scripts/mournes_names.py` takes every named feature of each kind from Overture Maps
 (OpenStreetMap) into `mournes/names.json`, and the page writes as many as fit.
 
+## 3D-printable models
+
+`make model` writes STL files (in millimetres) to `data/models/`, by default Buachaille Etive Mòr as
+two jigsaw pieces, one for each Munro. Name other hills as in the hill database:
+
+```sh
+make model HILLS='"Schiehallion"'
+make model HILLS='"Buachaille Etive Mor - Stob Dearg" "Buachaille Etive Mor - Stob na Broige"' \
+           MODEL_ARGS='--scale 20000 --exaggeration 1.5'
+```
+
+One hill makes one solid. Several are cut apart along the lie of the land, so each piece is one
+summit's own slopes, meeting its neighbours in the valleys and at the cols. At each col a flat knob,
+2.5 mm thick, reaches from the base of one piece into a pocket under the next, so no join feature shows
+from above; assemble by lowering the pocketed piece onto the knob. They share a scale and datum. The default is 1:40,000 (2.5 cm to a kilometre) with true vertical scale
+and 1 km of ground beyond the summits.
+
+The elevation is the [Scottish Remote Sensing Portal](https://remotesensingdata.gov.scot/) LiDAR
+where it has been flown (credit: Crown copyright Scottish Government, SEPA and Scottish Water), and
+[Copernicus GLO-30](https://registry.opendata.aws/copernicus-dem/) elsewhere. It needs only numpy and GDAL.
+
+<img src="docs/samples/model.jpg" width="800" alt="Buachaille Etive Mòr as two jigsaw pieces">
+
+### Collectors' sets
+
+`make model-set SET=mamores` makes a set: a rectangle of ground with one jigsaw piece for each Munro
+in it, cut along the glens and through the cols, so all the joins are inside and the outer edges are
+straight. Every set shares one standard, so sets look alike and stand together:
+
+| | |
+|---|---|
+| Scale | 1:50,000 (2 cm to a kilometre) |
+| Vertical | 1.5 times, measured from sea level with 2 mm beneath |
+| Frame | 1 km beyond the outermost summits, wider where a hill needs it (the Nevis sets take in Glen Nevis) |
+| Joins | 0.3 mm gap, 3 mm radius knobs 2.5 mm thick, hidden in the base |
+| Underside | name and height, cut 0.6 mm deep |
+
+The Mamores (`mamores`) are ten pieces making 256 x 92 mm. `nevis-range` is eight pieces making
+300 x 122 mm (Ben Nevis to the Grey Corries), `ben-nevis` is its four western hills alone, and
+`buachaille-etive-mor` is a pair,
+`ben-lomond` is a single 140 x 120 mm block down to the loch,
+`an-teallach` is a pair making 104 x 102 mm; add more to `SETS` in `scripts/make_model.py`, or name the hills with `--set`. A knob is only
+placed where it fits, so some short joins are plain. Elevation is Copernicus GLO-30 throughout.
+
+`cuillin` is the eleven Munros of the Black Cuillin ridge. Their tops are too close together for
+each to gather its own slopes, so it is cut into slices instead, each running from a length of crest
+down into the corries, joined to its neighbours along the ridge. `bla-bheinn` is a block of its own.
+
+<img src="docs/samples/model-set.jpg" width="800" alt="The Mamores as a ten-piece jigsaw">
+
 ## Editing the styling
 
 Layer styles are stored as `.qml` files in `styling/` so they can be diffed.
