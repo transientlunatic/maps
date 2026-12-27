@@ -10,8 +10,8 @@ taken. The model is a rectangle of the British National Grid around their summit
 towards +y.
 
 One hill makes one solid. Several make a jigsaw, one piece for each hill: the neighbouring
-pieces are cut apart through the col between their summits and held by a knob and socket.
-Every piece has the same scale and datum, so they stand level with each other.
+pieces are cut apart along the valleys and through the col between their summits, with a knob
+and socket at the col. Every piece has the same scale and datum, so they stand level with each other.
 
 Elevation is the bare-earth LiDAR of the Scottish Remote Sensing Portal (0.5 or 1 m) where it
 has been flown. Gaps are filled from the Copernicus GLO-30 elevation (30 m, a surface model, so
@@ -39,6 +39,8 @@ LIDAR = "https://srsp-open-data.s3.eu-west-2.amazonaws.com/lidar"
 COPERNICUS = ("https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_{ns}_00_{ew}_00_DEM/"
               "Copernicus_DSM_COG_10_{ns}_00_{ew}_00_DEM.tif")
 NODATA = -9999.0
+# A cell's neighbours: row and column steps, and how far away they are
+AROUND = [(r, c, math.hypot(r, c)) for r in (-1, 0, 1) for c in (-1, 0, 1) if r or c]
 
 
 def find_hill(name):
@@ -143,15 +145,17 @@ def elevation(bounds, shape, source):
     return z, 1 - gaps.mean()
 
 
-def cols(z, summits):
-    """The cols that join the summits (given as grid indices), as (i, j, (row, column)).
+def territories(z, summits):
+    """Share the grid between the summits (given as (row, column)) along the lie of the land.
 
-    Cells are flooded from the highest down; where the water-filled regions of two summits
-    first meet is the col between them.
+    Cells are taken from the highest down and join the region of their higher neighbours, so
+    each summit gathers its own slopes and minor tops. Regions of two summits never merge: they
+    meet along the valleys and at the cols. Returns each cell's summit and, for every pair of
+    neighbouring territories, the highest cell where they meet, which is the col between them.
     """
     ny, nx = z.shape
     parent = np.full(z.size, -1, np.int64)
-    owner = {}
+    owner = [-1] * z.size  # the summit of each region, kept at its root
 
     def root(a):
         while parent[a] != a:
@@ -159,70 +163,72 @@ def cols(z, summits):
             a = parent[a]
         return a
 
-    peak = [r * nx + c for r, c in summits]
-    groups = {p: {i} for i, p in enumerate(peak)}
-    found = []
+    for i, (r, c) in enumerate(summits):
+        owner[r * nx + c] = i
+    heights = z.ravel().tolist()
+    cols = {}
     for a in np.argsort(-z, axis=None, kind="stable").tolist():
         parent[a] = a
         r, c = divmod(a, nx)
-        for rr, cc in ((r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)):
-            if not (0 <= rr < ny and 0 <= cc < nx) or parent[rr * nx + cc] < 0:
-                continue
-            u, v = root(a), root(rr * nx + cc)
+        # The neighbours already taken, steepest first, so that a cell goes with the one uphill of it
+        higher = []
+        for dr, dc, run in AROUND:
+            rr, cc = r + dr, c + dc
+            if 0 <= rr < ny and 0 <= cc < nx and parent[rr * nx + cc] >= 0:
+                higher.append(((heights[rr * nx + cc] - heights[a]) / run, rr * nx + cc))
+        for _, b in sorted(higher, reverse=True):
+            u, v = root(a), root(b)
             if u == v:
                 continue
-            mine, theirs = groups.pop(u, set()), groups.pop(v, set())
-            if mine and theirs:
-                found.append((min(mine), min(theirs), (r, c)))
+            if owner[u] >= 0 and owner[v] >= 0 and owner[u] != owner[v]:
+                cols.setdefault(tuple(sorted((owner[u], owner[v]))), (r, c))
+                continue
+            owner[v] = max(owner[u], owner[v])
             parent[u] = v
-            if mine or theirs:
-                groups[v] = mine | theirs
-        if len(found) == len(summits) - 1:
-            break
-    return found
+
+    # Tops on the edge of the grid that never met a summit's region go to the nearest one
+    labels = np.array([owner[root(a)] for a in range(z.size)]).reshape(z.shape)
+    if (labels < 0).any():
+        away = np.stack([distance_to(labels == i) for i in range(len(summits))])
+        labels = np.where(labels < 0, away.argmin(0), labels)
+    return labels, cols
 
 
-def pieces(points, joins, x, y, gap, knob):
+def smooth(f, radius=3):
+    """Two passes of a box blur, to take the pixel steps out of an outline."""
+    for axis in (0, 1, 0, 1):
+        pad = [(radius + 1, radius) if a == axis else (0, 0) for a in (0, 1)]
+        total = np.cumsum(np.pad(f, pad, mode="edge"), axis=axis)
+        n = f.shape[axis]
+        f = (np.take(total, range(2 * radius + 1, 2 * radius + 1 + n), axis)
+             - np.take(total, range(n), axis)) / (2 * radius + 1)
+    return f
+
+
+def pieces(labels, cols, names, x, y, cell, gap, knob):
     """For each summit, a field over the model (mm) that is positive inside its piece.
 
-    The boundaries are those of a power diagram of the summits, weighted so that the boundary
-    between joined summits passes through their col. Its value is the distance to the boundary.
+    It is the distance to the edge of the summit's territory, with a knob added at each col
+    on one side and taken from the other.
     """
-    weight = {0: 0.0}
-    seams = []
-    pending = list(joins)
-    while pending:
-        i, j, col = next(e for e in pending if e[0] in weight or e[1] in weight)
-        pending.remove((i, j, col))
-        d = points[j] - points[i]
-        t = float(np.clip((col - points[i]) @ d / (d @ d), 0.2, 0.8))
-        step = (1 - 2 * t) * (d @ d)
-        if i in weight:
-            weight[j] = weight[i] + step
-        else:
-            weight[i] = weight[j] - step
-        n = d / np.linalg.norm(d)
-        # the col, moved along the summits' line onto the boundary
-        seams.append((i, j, col + (points[i] + t * d - col) @ n * n, n))
-
     fields = []
-    for i, p in enumerate(points):
-        f = np.full(x.shape, np.inf)
-        for j, q in enumerate(points):
-            if i != j:
-                d = q - p
-                edge = (q @ q - weight[j] - p @ p + weight[i]) / 2
-                f = np.minimum(f, (edge - (x * d[0] + y * d[1])) / np.linalg.norm(d))
-        fields.append(f)
+    for i in range(len(names)):
+        inside = labels == i
+        f = np.where(inside, distance_to(~inside) - 0.5, 0.5 - distance_to(inside)) * cell
+        fields.append(smooth(f.astype(np.float64)))
 
-    for i, j, at, n in seams:  # a knob on piece i, and its socket in piece j
-        u = (x - at[0]) * n[0] + (y - at[1]) * n[1]  # across the seam, towards j
-        v = (y - at[1]) * n[0] - (x - at[0]) * n[1]  # along it
+    for (i, j), (r, c) in sorted(cols.items()):
+        at = np.array((x[r, c], y[r, c]))
+        near = np.hypot(x - at[0], y - at[1]) < knob
+        dy, dx = np.gradient(fields[i])
+        n = -np.array((dx[near].mean(), dy[near].mean()))  # out of i, into j
+        n /= np.linalg.norm(n)
+        u = (x - at[0]) * n[0] + (y - at[1]) * n[1]
+        v = (y - at[1]) * n[0] - (x - at[0]) * n[1]
         head = knob - np.hypot(u - 1.1 * knob, v)
         neck = np.minimum.reduce([0.55 * knob - np.abs(v), 1.1 * knob - u, u + knob])
         shape = np.maximum(head, neck)
-        fields[i] = np.maximum(fields[i], shape)
-        fields[j] = np.minimum(fields[j], -shape)
+        fields = [np.maximum(f, shape) if k == i else np.minimum(f, -shape) for k, f in enumerate(fields)]
     return [f - gap / 2 for f in fields]
 
 
@@ -330,11 +336,10 @@ def main():
         fields = [np.ones_like(top)]
     else:
         at = [tuple(((s - origin) / ground_cell).round().astype(int)[::-1]) for s in summits]
-        joins = []
-        for i, j, (r, c) in cols(z, at):
+        labels, cols = territories(z, at)
+        for (i, j), (r, c) in sorted(cols.items()):
             print(f"Col between {names[i]} and {names[j]}: {z[r, c]:.0f} m", file=sys.stderr)
-            joins.append((i, j, np.array((c, r)) * args.cell_mm))
-        fields = pieces((summits - origin) * 1000 / args.scale, joins, x, y, args.gap_mm, args.knob_mm)
+        fields = pieces(labels, cols, names, x, y, args.cell_mm, args.gap_mm, args.knob_mm)
 
     print(f"1:{args.scale:,.0f}, ground {z.min():.0f} to {z.max():.0f} m, {lidar:.0%} from LiDAR "
           f"({ground_cell:.1f} m mesh), whole model {(nx - 1) * args.cell_mm:.0f} x "
