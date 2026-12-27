@@ -360,6 +360,27 @@ Database of British and Irish Hills also files under the Mournes, are left out.
 No name is chosen by hand: `scripts/mournes_names.py` takes every named feature of each kind from Overture Maps
 (OpenStreetMap) into `mournes/names.json`, and the page writes as many as fit.
 
+## 3D-printable models
+
+`make model` writes STL files (in millimetres) to `data/models/`, by default Buachaille Etive Mòr as
+two jigsaw pieces, one for each Munro. Name other hills as in the hill database:
+
+```sh
+make model HILLS='"Schiehallion"'
+make model HILLS='"Buachaille Etive Mor - Stob Dearg" "Buachaille Etive Mor - Stob na Broige"' \
+           MODEL_ARGS='--scale 25000 --exaggeration 1.5'
+```
+
+One hill makes one solid. Several are cut apart through the cols between their summits, with a knob
+and socket on each cut, and share a scale and datum. The default is 1:20,000 with true vertical scale
+and 1 km of ground beyond the summits.
+
+The elevation is the [Scottish Remote Sensing Portal](https://remotesensingdata.gov.scot/) LiDAR
+where it has been flown (credit: Crown copyright Scottish Government, SEPA and Scottish Water), and
+[Copernicus GLO-30](https://registry.opendata.aws/copernicus-dem/) elsewhere. It needs only numpy and GDAL.
+
+<img src="docs/samples/model.jpg" width="800" alt="Buachaille Etive Mòr as two jigsaw pieces">
+
 ## Editing the styling
 
 Layer styles are stored as `.qml` files in `styling/` so they can be diffed.

@@ -426,3 +426,13 @@ LIST ?= arderins-carns
 .PHONY: mournes
 mournes:
 	$(QGIS_PYTHON) scripts/make_mournes.py --list $(LIST)
+
+# ---------------------------------------------------------------------------
+# 3D-printable models. HILLS is one or more quoted names from the hill database:
+# one makes a solid, several make jigsaw pieces. MODEL_ARGS passes options on.
+# ---------------------------------------------------------------------------
+HILLS ?= "Buachaille Etive Mor - Stob Dearg" "Buachaille Etive Mor - Stob na Broige"
+MODEL_ARGS ?=
+.PHONY: model
+model:
+	$(QGIS_PYTHON) scripts/make_model.py $(HILLS) $(MODEL_ARGS)
