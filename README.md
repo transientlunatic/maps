@@ -372,8 +372,9 @@ make model HILLS='"Buachaille Etive Mor - Stob Dearg" "Buachaille Etive Mor - St
 ```
 
 One hill makes one solid. Several are cut apart along the lie of the land, so each piece is one
-summit's own slopes, meeting its neighbours in the valleys and at the cols, with a knob and socket at
-each col. They share a scale and datum. The default is 1:40,000 (2.5 cm to a kilometre) with true vertical scale
+summit's own slopes, meeting its neighbours in the valleys and at the cols. At each col a flat knob,
+2.5 mm thick, reaches from the base of one piece into a pocket under the next, so no join feature shows
+from above; assemble by lowering the pocketed piece onto the knob. They share a scale and datum. The default is 1:40,000 (2.5 cm to a kilometre) with true vertical scale
 and 1 km of ground beyond the summits.
 
 The elevation is the [Scottish Remote Sensing Portal](https://remotesensingdata.gov.scot/) LiDAR
@@ -393,7 +394,7 @@ straight. Every set shares one standard, so sets look alike and stand together:
 | Scale | 1:50,000 (2 cm to a kilometre) |
 | Vertical | 1.5 times, measured from sea level with 2 mm beneath |
 | Frame | 1 km beyond the outermost summits, wider where a hill needs it (the Nevis sets take in Glen Nevis) |
-| Joins | 0.3 mm gap, 3 mm radius knobs |
+| Joins | 0.3 mm gap, 3 mm radius knobs 2.5 mm thick, hidden in the base |
 | Underside | name and height, cut 0.6 mm deep |
 
 The Mamores (`mamores`) are ten pieces making 256 x 92 mm. `nevis-range` is eight pieces making
