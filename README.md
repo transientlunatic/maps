@@ -403,6 +403,10 @@ The Mamores (`mamores`) are ten pieces making 256 x 92 mm. `nevis-range` is eigh
 `an-teallach` is a pair making 104 x 102 mm; add more to `SETS` in `scripts/make_model.py`, or name the hills with `--set`. A knob is only
 placed where it fits, so some short joins are plain. Elevation is Copernicus GLO-30 throughout.
 
+`cuillin` is the eleven Munros of the Black Cuillin ridge. Their tops are too close together for
+each to gather its own slopes, so it is cut into slices instead, each running from a length of crest
+down into the corries, joined to its neighbours along the ridge. `bla-bheinn` is a block of its own.
+
 <img src="docs/samples/model-set.jpg" width="800" alt="The Mamores as a ten-piece jigsaw">
 
 ### Box labels

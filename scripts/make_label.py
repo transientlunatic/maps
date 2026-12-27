@@ -29,7 +29,7 @@ from make_furths import assets, data_url, degree_bounds, dem, merc, relief, unme
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TITLES = {"mamores": "The Mamores", "ben-nevis": "Ben Nevis", "nevis-range": "The Nevis Range",
           "ben-lomond": "Ben Lomond", "buachaille-etive-mor": "Buachaille Etive Mòr",
-          "an-teallach": "An Teallach"}
+          "an-teallach": "An Teallach", "cuillin": "The Cuillin"}
 SCALES = (75000, 80000, 90000, 100000)  # for the labels' maps, largest first
 PANEL = 22  # mm: the strip of text under the map
 PX_PER_MM = 16  # of the relief, about 400 dpi
