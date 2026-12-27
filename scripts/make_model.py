@@ -56,7 +56,11 @@ STANDARD = {
     "dem": "copernicus",    # even texture everywhere; the LiDAR is patchy
     "engrave_mm": 0.6,      # depth of the name under each piece
 }
+NEVIS = ["Ben Nevis", "Carn Mor Dearg", "Aonach Mor", "Aonach Beag"]
 SETS = {
+    "ben-nevis": NEVIS,
+    # with the Grey Corries to the east; their Stob Ban shares its name with one in the Mamores
+    "nevis-range": [*NEVIS, "Sgurr Choinnich Mor", "Stob Coire an Laoigh", "Stob Choire Claurigh", "#314"],
     "mamores": ["Mullach nan Coirean", "Stob Ban", "Sgurr a' Mhaim", "Am Bodach", "Stob Coire a' Chairn",
                 "An Gearanach", "Na Gruagaichean", "Binnein Mor", "Binnein Beag", "Sgurr Eilde Mor"],
     "buachaille-etive-mor": ["Buachaille Etive Mor - Stob Dearg", "Buachaille Etive Mor - Stob na Broige"],
@@ -69,7 +73,8 @@ def find_hill(name):
     with open(os.path.join(ROOT, "sources", "dobih.csv"), encoding="utf-8-sig", newline="") as f:
         rows = [r for r in csv.DictReader(f) if not r["Country"].startswith("I")]
     wanted = name.casefold()
-    matches = [r for r in rows if r["Name"].casefold() == wanted]
+    matches = [r for r in rows if "#" + r["Number"] == name]  # by its number, where names are shared
+    matches = matches or [r for r in rows if r["Name"].casefold() == wanted]
     matches = matches or [r for r in rows if wanted in r["Name"].casefold()]
     if not matches:
         sys.exit(f"No hill in Great Britain matches {name!r} (spellings are those of sources/dobih.csv)")
