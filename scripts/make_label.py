@@ -28,7 +28,9 @@ from make_furths import assets, data_url, degree_bounds, dem, merc, relief, unme
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TITLES = {"mamores": "The Mamores", "ben-nevis": "Ben Nevis", "nevis-range": "The Nevis Range",
-          "ben-lomond": "Ben Lomond", "buachaille-etive-mor": "Buachaille Etive Mòr"}
+          "ben-lomond": "Ben Lomond", "buachaille-etive-mor": "Buachaille Etive Mòr",
+          "an-teallach": "An Teallach"}
+SCALES = (75000, 80000, 90000, 100000)  # for the labels' maps, largest first
 PANEL = 22  # mm: the strip of text under the map
 PX_PER_MM = 16  # of the relief, about 400 dpi
 CONTOUR, INDEX = 50, 250  # m
@@ -86,7 +88,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("set", nargs="?", default="mamores", choices=make_model.SETS)
     ap.add_argument("--size", type=float, default=90, help="side of the square label, mm (default 90)")
-    ap.add_argument("--scale", type=float, default=75000, help="of the label's map (default 75000)")
+    ap.add_argument("--scale", type=float, help="of the label's map (default 75000, or the next that fits every piece)")
     ap.add_argument("--out", help="default data/labels/SET/labels.html")
     args = ap.parse_args()
     os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
@@ -114,18 +116,28 @@ def main():
         })
 
     width, height = args.size, args.size - PANEL
-    bounds = []
+    frames = []
     for hill in hills:
-        print(hill["name"], file=sys.stderr)
         ring = [merc(*p) for r in hill["outline"] for p in r]
         xs, ys = zip(*ring)
         cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
         coslat = math.cos(math.radians(unmerc(cx, cy)[1]))
+        # The piece's width and height on the ground, m
+        frames.append((cx, cy, coslat, (max(xs) - min(xs)) * coslat, (max(ys) - min(ys)) * coslat))
+
+    # One scale for the whole set, with a little room around the biggest piece
+    def fits(scale):
+        return all(w <= 0.95 * width * scale / 1000 and h <= 0.95 * height * scale / 1000 for *_, w, h in frames)
+
+    scale = args.scale or next((s for s in SCALES if fits(s)), SCALES[-1])
+    if not fits(scale):
+        print("A piece does not fit: use a larger --scale or --size", file=sys.stderr)
+    bounds = []
+    for hill, (cx, cy, coslat, *_) in zip(hills, frames):
+        print(hill["name"], file=sys.stderr)
         # Mercator metres are ground metres over cos(latitude), so this is the scale on paper
-        half_w = width * args.scale / 2000 / coslat
-        half_h = height * args.scale / 2000 / coslat
-        if max(xs) - min(xs) > 1.9 * half_w or max(ys) - min(ys) > 1.9 * half_h:
-            print(f"  its piece does not fit: use a larger --scale or --size", file=sys.stderr)
+        half_w = width * scale / 2000 / coslat
+        half_h = height * scale / 2000 / coslat
         extent = (cx - half_w, cy - half_h, cx + half_w, cy + half_h)
         pixels = (round(width * 4), round(height * 4))
         hill["extent"] = extent
@@ -146,7 +158,7 @@ def main():
         print(f"No {names}: run scripts/label_names.py {args.set} for the names, then this again", file=sys.stderr)
 
     d3, css = assets()
-    data = {"set": TITLES.get(args.set, args.set), "size": args.size, "panel": PANEL, "scale": args.scale,
+    data = {"set": TITLES.get(args.set, args.set), "size": args.size, "panel": PANEL, "scale": scale,
             "frame": [round(float(grid["x"].max()), 1), round(float(grid["y"].max()), 1)],
             "hills": hills, "features": features}
     with open(os.path.join(ROOT, "labels", "template.html"), encoding="utf-8") as f:

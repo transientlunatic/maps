@@ -162,7 +162,7 @@ function label(svg, hill) {
     .text(`${data.set} · ${hill.number} of ${data.hills.length}`);
 
   // The key: the whole set as it goes together, with this piece filled
-  const [fw, fh] = data.frame, kw = Math.min(30, S * 0.34), k = kw / fw;
+  const [fw, fh] = data.frame, k = Math.min(Math.min(30, S * 0.34) / fw, 10.8 / fh), kw = fw * k;
   const key = g.append('g').attr('transform', `translate(${S - 3 - kw},8.6)`);
   key.append('rect').attr('width', kw).attr('height', fh * k).attr('fill', 'white').attr('stroke', 'var(--ink-muted)').attr('stroke-width', 0.15);
   for (const h of data.hills) {
